@@ -1,0 +1,19 @@
+name: 查地址坐标
+# 手动运行：把 plan/geocode_in.json 里的地址查成坐标，写到 plan/geocode_out.json
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  geocode:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/geocode.py
+      - run: |
+          git config user.name "trip-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add plan/geocode_out.json
+          git commit -qm "地址坐标" || exit 0
+          for i in 1 2 3; do git pull -q --rebase origin main && git push -q origin HEAD:main && exit 0; sleep 3; done

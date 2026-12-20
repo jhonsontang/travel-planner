@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>旅行看板</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Klee+One:wght@400;600&family=ZCOOL+KuaiLe&family=Zen+Maru+Gothic:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #fbf7ee; --paper: #fffdf7; --card: #fffdf7; --ink: #3a332c; --muted: #8a7f72; --line: #e3d9c6; --dot: #e2d6c0;
+    --accent: #f2a7b5; --warn: #c9663f; --shu: #d9534f; --kinako: #e6c36a;
+    --hand: "Klee One", "Zen Maru Gothic", "PingFang SC", sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #241f1a; --paper: #2d2721; --card: #2d2721; --ink: #efe6d6; --muted: #b3a690; --line: #4a4036; --dot: #3b332b; --accent: #e597a6; --shu: #e07a6f; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.6 "Zen Maru Gothic", -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; color: var(--ink);
+    background: var(--bg) radial-gradient(var(--dot) 1.2px, transparent 1.3px) 0 0 / 18px 18px; }
+  header { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 14px 24px; background: var(--paper); border-bottom: 2px dashed var(--line); position: sticky; top: 0; z-index: 1000; }
+  header h1 { font: 400 24px "ZCOOL KuaiLe", var(--hand); margin: 0 12px 0 0; letter-spacing: 1px; position: relative; }
+  header h1::after { content: ""; position: absolute; left: -4px; right: -4px; bottom: 2px; height: 9px; background: var(--kinako); opacity: .45; z-index: -1; border-radius: 3px; }
+  select, button { font: 600 14px var(--hand); padding: 6px 14px; border-radius: 999px; border: 1.5px solid var(--ink); background: var(--paper); color: var(--ink); cursor: pointer; box-shadow: 2px 2px 0 var(--ink); }
+  button:active { transform: translate(1px,1px); box-shadow: 1px 1px 0 var(--ink); }
+  button.primary { background: #f2a7b5; color: #3a332c; }
+  .muted { color: var(--muted); }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 18px; padding: 24px 24px 0; }
+  .stat { position: relative; background: var(--paper); border-radius: 4px; padding: 16px 16px 12px; box-shadow: 0 1px 0 var(--line), 0 8px 18px -12px rgba(60,40,20,.45); }
+  .stat::before { content: ""; position: absolute; top: -9px; left: 50%; width: 64px; height: 18px; margin-left: -32px; opacity: .8; transform: rotate(-3deg);
+    background: repeating-linear-gradient(45deg, #f2a7b5 0 6px, #f6c3cd 6px 12px); }
+  .stat:nth-child(2)::before { background: repeating-linear-gradient(45deg, #9dbb8a 0 6px, #bcd3ad 6px 12px); transform: rotate(2deg); }
+  .stat:nth-child(3)::before { background: repeating-linear-gradient(45deg, #8fbcd4 0 6px, #b5d4e4 6px 12px); transform: rotate(-1deg); }
+  .stat:nth-child(4)::before { background: repeating-linear-gradient(45deg, #b9a5d6 0 6px, #d2c4e6 6px 12px); transform: rotate(3deg); }
+  .stat .v { font: 600 18px var(--hand); }
+  .stat .k { color: var(--muted); font: 13px var(--hand); }
+  .stat.next { background: #fff3b8; color: #3a332c; transform: rotate(-1.2deg); }
+  .stat.next .k { color: #8a7a52; }
+  .stat.next::before { background: rgba(143,188,212,.75); }
+  .days { display: flex; gap: 6px; padding: 22px 24px 0; flex-wrap: wrap; }
+  .days button { box-shadow: none; border: 1.5px solid var(--line); border-radius: 10px 10px 0 0; border-bottom: none; padding: 6px 14px 5px; color: #3a332c; }
+  .days button:nth-child(5n+1) { background: #f9d5dc; } .days button:nth-child(5n+2) { background: #d6e4cc; } .days button:nth-child(5n+3) { background: #cfe2ec; }
+  .days button:nth-child(5n+4) { background: #f3e3b3; } .days button:nth-child(5n+5) { background: #e0d6ee; }
+  .days button.on { background: var(--paper); color: var(--ink); box-shadow: inset 0 3px 0 var(--accent); transform: translateY(-2px); }
+  main { display: grid; grid-template-columns: minmax(320px, 460px) 1fr; gap: 18px; padding: 0 24px 24px; height: calc(100vh - 290px); min-height: 480px; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font: 13px var(--hand); color: var(--muted); padding: 10px 24px 12px; border-top: 1.5px solid var(--line); margin: 0 24px; padding-left: 4px; }
+  .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; border: 1px solid var(--ink); }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; height: auto; } #map { height: 420px; } }
+  .timeline { background: var(--paper); border-radius: 4px; overflow: auto; padding: 8px 0; box-shadow: 0 1px 0 var(--line), 0 10px 22px -14px rgba(60,40,20,.5); }
+  .daygroup h3 { position: sticky; top: -8px; background: var(--paper); margin: 0; padding: 10px 18px; font: 400 17px "ZCOOL KuaiLe", var(--hand); border-bottom: 2px dotted var(--line); z-index: 1; }
+  .item { display: grid; grid-template-columns: 58px 26px 1fr; gap: 8px; padding: 10px 18px; cursor: pointer; border-bottom: 1px dashed var(--line); }
+  .item:hover, .item.sel { background: linear-gradient(transparent 55%, color-mix(in srgb, var(--kinako) 40%, transparent) 55% 90%, transparent 90%); }
+  .item .t { font: 600 15px var(--hand); font-variant-numeric: tabular-nums; }
+  .item .t small { display: block; font-weight: 400; color: var(--muted); }
+  .dot { width: 24px; height: 24px; border-radius: 50%; color: #3a332c; border: 1.5px solid var(--ink); font: 700 12px "Zen Maru Gothic", sans-serif; display: grid; place-items: center; margin-top: 1px; }
+  .item .n { font-weight: 700; }
+  .item .d { color: var(--muted); font: 13px var(--hand); }
+  .tag { display: inline-block; font: 12px var(--hand); padding: 0 7px; border-radius: 999px; border: 1px dashed var(--muted); color: var(--muted); margin-left: 5px; }
+  .tag.ok { color: var(--shu); border: 1.5px solid var(--shu); border-radius: 4px; transform: rotate(-4deg); font-weight: 600; }
+  .gap { margin: 0 18px 0 84px; font: 13px var(--hand); color: var(--warn); }
+  .past { opacity: .45; }
+  #map { border-radius: 4px; height: 100%; border: 8px solid var(--paper); box-shadow: 0 1px 0 var(--line), 0 10px 22px -14px rgba(60,40,20,.5); }
+  #map .leaflet-tile-pane { filter: sepia(.28) saturate(.8) brightness(1.03); }
+  @media (prefers-color-scheme: dark) { #map .leaflet-tile-pane { filter: sepia(.35) saturate(.7) brightness(.8); } }
+  .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--paper); color: var(--ink); font-family: var(--hand); }
+  .empty { max-width: 560px; margin: 80px auto; text-align: center; background: var(--paper); border: 2px dashed var(--line); border-radius: 6px; padding: 40px; font-family: var(--hand); }
+  .empty h2 { font: 400 26px "ZCOOL KuaiLe", var(--hand); }
+  .empty.drag { border-color: var(--accent); }
+  .pin { width: 28px; height: 28px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); display: grid; place-items: center; border: 2px solid #3a332c; box-shadow: 2px 2px 0 rgba(58,51,44,.35); }
+  .pin span { transform: rotate(45deg); color: #3a332c; font-size: 12px; font-weight: 700; }
+</style>
+</head>
+<body>
+<header>
+  <h1>✎ 旅行手帐</h1>
+  <select id="tripSel" hidden></select>
+  <button id="openBtn" class="primary">选择 Excel</button>
+  <button id="reloadBtn" hidden>重新读取</button>
+  <span id="fileInfo" class="muted"></span>
+  <input type="file" id="fileInput" accept=".xlsx,.xls" hidden>
+</header>
+
+<div id="emptyState" class="empty">
+  <h2>打开旅行计划</h2>
+  <p class="muted">选择 OneDrive 里的 <b>旅行计划.xlsx</b>，或直接把文件拖到这里。<br>
+  在 Chrome / Edge 里打开，下次只需点“重新读取”就能拿到最新内容。</p>
+  <button class="primary" id="openBtn2">选择 Excel</button>
+</div>
+
+<div id="app" hidden>
+  <div class="stats" id="stats"></div>
+  <div class="days" id="days"></div>
+  <div class="legend" id="legend"></div>
+  <main>
+    <div class="timeline" id="timeline"></div>
+    <div id="map"></div>
+  </main>
+</div>
+
+<script>
+const TYPE_COLOR = { 景点: '#8fbcd4', 餐饮: '#f2a7b5', 住宿: '#b9a5d6', 活动: '#e6c36a', 购物: '#f5b98a', 其它: '#d8cfc0', 交通: '#9dbb8a' };
+const MODE_ICON = { 航班: '✈', 高铁: '🚄', 火车: '🚆', 地铁: '🚇', 公交: '🚌', 打车: '🚕', 步行: '🚶', 自驾: '🚗', 轮渡: '⛴', 其它: '➜' };
+const TYPE_ICON = { 景点: '📍', 餐饮: '🍜', 住宿: '🏨', 活动: '🎟', 购物: '🛍', 其它: '•' };
+
+let DATA = null, fileHandle = null, state = { trip: null, day: 'all', sel: null };
+let map, layer;
+
+// ---------- Excel 值转换 ----------
+const pad = n => String(n).padStart(2, '0');
+function toDate(v) {
+  if (v === '' || v == null) return '';
+  if (typeof v === 'number') { const d = new Date(Math.round((v - 25569) * 864e5)); return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`; }
+  const m = String(v).trim().match(/(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})/);
+  return m ? `${m[1]}-${pad(m[2])}-${pad(m[3])}` : '';
+}
+function toTime(v) {
+  if (v === '' || v == null) return '';
+  if (typeof v === 'number') { const mins = Math.round((v % 1) * 1440); return `${pad(Math.floor(mins / 60) % 24)}:${pad(mins % 60)}`; }
+  const m = String(v).trim().match(/(\d{1,2})[:：](\d{2})/);
+  return m ? `${pad(m[1])}:${m[2]}` : '';
+}
+const num = v => (v === '' || v == null || isNaN(+v)) ? null : +v;
+const str = v => (v == null ? '' : String(v).trim());
+
+function rows(wb, name) {
+  const ws = wb.Sheets[name];
+  return ws ? XLSX.utils.sheet_to_json(ws, { raw: true, defval: '' }) : [];
+}
+
+function parse(wb) {
+  const trips = rows(wb, '行程').filter(r => str(r['行程ID'])).map(r => ({
+    id: str(r['行程ID']), name: str(r['名称']), dest: str(r['目的地']), start: toDate(r['开始日期']), end: toDate(r['结束日期']),
+    tz: str(r['时区']), people: num(r['人数']), budget: num(r['预算']), cur: str(r['货币']) || 'CNY',
+  }));
+  const items = [];
+  rows(wb, '日程').forEach(r => {
+    if (!str(r['名称']) || str(r['状态']) === '取消') return;
+    items.push({ kind: 'stop', id: str(r['ID']), trip: str(r['行程ID']), date: toDate(r['日期']), start: toTime(r['开始时间']), end: toTime(r['结束时间']),
+      type: str(r['类型']) || '其它', name: str(r['名称']), addr: str(r['地址']), lat: num(r['纬度']), lng: num(r['经度']),
+      ref: str(r['预订号']), cost: num(r['费用']), cur: str(r['货币']), status: str(r['状态']), note: str(r['备注']) });
+  });
+  rows(wb, '交通').forEach(r => {
+    if (!str(r['出发地']) && !str(r['到达地'])) return;
+    if (str(r['状态']) === '取消') return;
+    items.push({ kind: 'move', id: str(r['ID']), trip: str(r['行程ID']), date: toDate(r['日期']), start: toTime(r['出发时间']), end: toTime(r['到达时间']),
+      type: '交通', mode: str(r['方式']) || '其它', no: str(r['班次号']),
+      from: str(r['出发地']), flat: num(r['出发纬度']), flng: num(r['出发经度']),
+      to: str(r['到达地']), tlat: num(r['到达纬度']), tlng: num(r['到达经度']),
+      ref: str(r['预订号']), cost: num(r['费用']), cur: str(r['货币']), status: str(r['状态']), note: str(r['备注']) });
+  });
+  items.sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
+  return { trips, items };
+}
+
+// ---------- 读取文件 ----------
+async function readFile(file) {
+  const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+  DATA = parse(wb);
+  document.getElementById('fileInfo').textContent = `${file.name} · 读取于 ${new Date().toLocaleTimeString()}`;
+  document.getElementById('emptyState').hidden = true;
+  document.getElementById('app').hidden = false;
+  const sel = document.getElementById('tripSel');
+  sel.innerHTML = DATA.trips.map(t => `<option value="${esc(t.id)}">${esc(t.name || t.id)}</option>`).join('');
+  sel.hidden = DATA.trips.length < 2;
+  if (!DATA.trips.find(t => t.id === state.trip)) state.trip = pickTrip(DATA.trips);
+  sel.value = state.trip;
+  render();
+}
+function pickTrip(trips) {
+  const today = new Date().toISOString().slice(0, 10);
+  const up = trips.filter(t => (t.end || t.start) >= today).sort((a, b) => a.start.localeCompare(b.start));
+  return (up[0] || trips[trips.length - 1] || {}).id || null;
+}
+
+async function openFile() {
+  if (window.showOpenFilePicker) {
+    try {
+      [fileHandle] = await showOpenFilePicker({ types: [{ description: 'Excel', accept: { 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'] } }] });
+      await saveHandle(fileHandle);
+      await readFile(await fileHandle.getFile());
+      document.getElementById('reloadBtn').hidden = false;
+    } catch (e) { if (e.name !== 'AbortError') alert('读取失败：' + e.message); }
+  } else document.getElementById('fileInput').click();
+}
+async function reload() {
+  if (!fileHandle) return openFile();
+  if ((await fileHandle.queryPermission({ mode: 'read' })) !== 'granted' && (await fileHandle.requestPermission({ mode: 'read' })) !== 'granted') return;
+  await readFile(await fileHandle.getFile());
+}
+// 记住上次打开的文件（Chrome / Edge）
+function idb() { return new Promise((ok, no) => { const r = indexedDB.open('trip-board', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }); }
+async function saveHandle(h) { try { const db = await idb(); db.transaction('kv', 'readwrite').objectStore('kv').put(h, 'file'); } catch {} }
+async function loadHandle() { try { const db = await idb(); return await new Promise(ok => { const q = db.transaction('kv').objectStore('kv').get('file'); q.onsuccess = () => ok(q.result); q.onerror = () => ok(null); }); } catch { return null; } }
+
+// ---------- 渲染 ----------
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const mins = t => t ? (+t.slice(0, 2)) * 60 + (+t.slice(3)) : null;
+const weekday = d => '日一二三四五六'[new Date(d + 'T00:00:00').getDay()];
+
+function dayRange(a, b) { const out = []; if (!a || !b) return out; for (let d = new Date(a + 'T12:00:00Z'); d.toISOString().slice(0, 10) <= b && out.length < 60; d.setUTCDate(d.getUTCDate() + 1)) out.push(d.toISOString().slice(0, 10)); return out; }
+function render(skipMap) {
+  const trip = DATA.trips.find(t => t.id === state.trip) || {};
+  const all = DATA.items.filter(i => !state.trip || i.trip === state.trip);
+  const dates = [...new Set(all.map(i => i.date).filter(Boolean).concat(dayRange(trip.start, trip.end)))].sort();
+  if (state.day !== 'all' && !dates.includes(state.day)) state.day = 'all';
+  const shown = state.day === 'all' ? all : all.filter(i => i.date === state.day);
+
+  // 统计
+  const costBy = {};
+  all.forEach(i => { if (i.cost) costBy[i.cur || trip.cur || ''] = (costBy[i.cur || trip.cur || ''] || 0) + i.cost; });
+  const costTxt = Object.entries(costBy).map(([c, v]) => `${v.toLocaleString()} ${c}`).join(' + ') || '—';
+  const nowKey = localKey(trip.tz);
+  const next = all.find(i => (i.date + ' ' + i.start) > nowKey);
+  const nextTxt = next ? `${next.date.slice(5)} ${next.start || '时间待定'} · ${next.kind === 'move' ? (MODE_ICON[next.mode] || '') + ' ' + (next.no || next.mode) + ' → ' + next.to : next.name}` : '行程已结束';
+  document.getElementById('stats').innerHTML = [
+    ['目的地', esc(trip.dest || '—'), ''],
+    ['日期', esc(trip.start ? `${trip.start.slice(5)} → ${trip.end.slice(5)}（${dates.length} 天）` : '—'), ''],
+    ['安排 / 交通', `${all.filter(i => i.kind === 'stop').length} / ${all.filter(i => i.kind === 'move').length}`, ''],
+    ['已录入费用', esc(costTxt) + (trip.budget ? `<div class="k">预算 ${trip.budget.toLocaleString()} ${esc(trip.cur)}</div>` : ''), ''],
+    ['下一项', `<span style="font-size:14px">${esc(nextTxt)}</span>`, 'next'],
+  ].map(([k, v, c]) => `<div class="stat ${c}"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
+
+  // 天数切换
+  document.getElementById('days').innerHTML = [`<button data-d="all" class="${state.day === 'all' ? 'on' : ''}">全部</button>`]
+    .concat(dates.map((d, i) => `<button data-d="${d}" class="${state.day === d ? 'on' : ''}">D${i + 1} · ${d.slice(5)} 周${weekday(d)}</button>`)).join('');
+  document.querySelectorAll('#days button').forEach(b => b.onclick = () => { state.day = b.dataset.d; state.sel = null; render(); });
+  document.getElementById('legend').innerHTML = Object.entries(TYPE_COLOR).map(([k, c]) => `<span><i style="background:${c}"></i>${k}</span>`).join('');
+
+  // 时间线
+  const tl = document.getElementById('timeline');
+  let html = '', seq = 0;
+  const numbering = new Map();
+  for (const d of (state.day === 'all' ? dates : [state.day])) {
+    const day = shown.filter(i => i.date === d);
+    html += `<div class="daygroup"><h3>D${dates.indexOf(d) + 1} · ${d} 周${weekday(d)}</h3>`;
+    let prevEnd = null;
+    day.forEach(i => {
+      seq++; numbering.set(i, seq);
+      const s = mins(i.start);
+      if (prevEnd != null && s != null && s < prevEnd) html += `<div class="gap">⚠ 与上一项时间重叠 ${prevEnd - s} 分钟</div>`;
+      prevEnd = mins(i.end) ?? s;
+      const color = TYPE_COLOR[i.type] || TYPE_COLOR.其它;
+      const past = (i.date + ' ' + (i.end || i.start)) < nowKey ? 'past' : '';
+      const title = i.kind === 'move' ? `${MODE_ICON[i.mode] || ''} ${esc(i.from)} → ${esc(i.to)}` : `${TYPE_ICON[i.type] || ''} ${esc(i.name)}`;
+      const desc = i.kind === 'move' ? [i.mode, i.no].filter(Boolean).join(' · ') : i.addr;
+      const tags = (i.status === '已预订' ? '<span class="tag ok">已预订</span>' : '') + (i.ref ? `<span class="tag">#${esc(i.ref)}</span>` : '') + (i.cost ? `<span class="tag">${i.cost.toLocaleString()} ${esc(i.cur)}</span>` : '');
+      html += `<div class="item ${past} ${state.sel === i ? 'sel' : ''}" data-k="${seq}">
+        <div class="t">${i.start ? esc(i.start) : '<span class="muted">待定</span>'}<small>${esc(i.end && i.end !== i.start ? i.end : '')}</small></div>
+        <div class="dot" style="background:${color}">${seq}</div>
+        <div><div class="n">${title}${tags}</div><div class="d">${esc(desc)}${i.note ? ' · ' + esc(i.note) : ''}</div></div></div>`;
+    });
+    html += '</div>';
+  }
+  tl.innerHTML = html || '<p class="muted" style="padding:16px">这个行程还没有安排。</p>';
+  const byKey = new Map([...numbering].map(([i, k]) => [String(k), i]));
+  tl.querySelectorAll('.item').forEach(el => el.onclick = () => { state.sel = byKey.get(el.dataset.k); render(); });
+
+  if (!skipMap) drawMap(shown, numbering, dates);
+}
+
+function localKey(tz) {
+  try {
+    const f = new Intl.DateTimeFormat('sv-SE', { timeZone: tz || undefined, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
+    return f.format(new Date()).replace(',', '');
+  } catch { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`; }
+}
+
+function pin(color, label) {
+  return L.divIcon({ className: '', iconSize: [26, 26], iconAnchor: [13, 26], popupAnchor: [0, -24], html: `<div class="pin" style="background:${color}"><span>${label}</span></div>` });
+}
+
+function drawMap(items, numbering, dates) {
+  if (!map) {
+    map = L.map('map', { zoomControl: true });
+    // 底图用 Esri World Street Map：OSM 官方瓦片和 CARTO 都要求请求带来源网址，
+    // 从本地 file:// 打开时没有，会被拒绝；Esri 的瓦片不需要来源网址，也不需要 Key。
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+      maxZoom: 19,
+      attribution: 'Tiles © <a href="https://www.esri.com">Esri</a> — Esri, HERE, Garmin, USGS, OpenStreetMap contributors, GIS user community'
+    }).addTo(map);
+  }
+  if (layer) layer.remove();
+  layer = L.featureGroup().addTo(map);
+  const DAYC = ['#d27d8f', '#6f9a5e', '#5f93b0', '#8f78b3', '#c79a2e', '#d08a5a', '#7a6f62'];
+  let selLatLng = null;
+
+  for (const d of dates) {
+    const day = items.filter(i => i.date === d);
+    if (!day.length) continue;
+    const path = [];
+    day.forEach(i => {
+      const k = numbering.get(i), color = TYPE_COLOR[i.type] || TYPE_COLOR.其它;
+      if (i.kind === 'stop' && i.lat != null && i.lng != null) {
+        const ll = [i.lat, i.lng]; path.push(ll);
+        L.marker(ll, { icon: pin(color, k) }).bindPopup(`<b>${esc(i.name)}</b><br>${esc(d)} ${esc(i.start)}${i.end ? '–' + esc(i.end) : ''}<br>${esc(i.addr)}<br><a target="_blank" href="https://www.google.com/maps/search/?api=1&query=${i.lat},${i.lng}">在 Google 地图打开</a>`).addTo(layer);
+        if (state.sel === i) selLatLng = ll;
+      }
+      if (i.kind === 'move') {
+        const a = i.flat != null && i.flng != null ? [i.flat, i.flng] : null;
+        const b = i.tlat != null && i.tlng != null ? [i.tlat, i.tlng] : null;
+        if (a) path.push(a);
+        if (a && b) {
+          L.polyline([a, b], { color: '#6f9a5e', weight: 4, opacity: .85, dashArray: i.mode === '航班' ? '2 8' : null })
+            .bindPopup(`<b>${MODE_ICON[i.mode] || ''} ${esc(i.no || i.mode)}</b><br>${esc(i.from)} → ${esc(i.to)}<br>${esc(i.start)} – ${esc(i.end)}`).addTo(layer);
+          L.circleMarker(b, { radius: 5, color: '#3a332c', weight: 1.5, fillColor: TYPE_COLOR.交通, fillOpacity: 1 }).bindTooltip(esc(i.to)).addTo(layer);
+          path.push(b);
+          if (state.sel === i) selLatLng = a;
+        }
+        if (a) L.marker(a, { icon: pin(TYPE_COLOR.交通, k) }).bindPopup(`<b>${esc(i.from)}</b><br>${esc(i.start)} 出发：${esc(i.mode)} ${esc(i.no)}`).addTo(layer);
+      }
+    });
+    // 当天动线（不画航班这类长距离段之间的连线）
+    if (path.length > 1) L.polyline(path, { color: DAYC[dates.indexOf(d) % DAYC.length], weight: 2, opacity: .45 }).addTo(layer);
+  }
+  if (selLatLng) map.setView(selLatLng, 15);
+  else {
+    // 默认缩放：避开航班起点这种极远的点，按当地点位聚焦
+    const pts = items.filter(i => i.kind === 'stop' && i.lat != null).map(i => [i.lat, i.lng]);
+    const b = pts.length ? L.latLngBounds(pts) : layer.getBounds();
+    if (b.isValid()) map.fitBounds(b, { padding: [30, 30] }); else map.setView([35, 110], 3);
+  }
+  setTimeout(() => map.invalidateSize(), 50);
+}
+
+// ---------- 事件 ----------
+document.getElementById('openBtn').onclick = openFile;
+document.getElementById('openBtn2').onclick = openFile;
+document.getElementById('reloadBtn').onclick = reload;
+document.getElementById('fileInput').onchange = e => e.target.files[0] && readFile(e.target.files[0]);
+document.getElementById('tripSel').onchange = e => { state.trip = e.target.value; state.day = 'all'; state.sel = null; render(); };
+const drop = document.getElementById('emptyState');
+['dragenter', 'dragover'].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('drag'); }));
+['dragleave', 'drop'].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('drag'); }));
+document.addEventListener('drop', async e => {
+  const it = e.dataTransfer.items && e.dataTransfer.items[0];
+  if (it && it.getAsFileSystemHandle) { const h = await it.getAsFileSystemHandle(); if (h && h.kind === 'file') { fileHandle = h; saveHandle(h); document.getElementById('reloadBtn').hidden = false; return readFile(await h.getFile()); } }
+  const f = e.dataTransfer.files[0]; if (f) readFile(f);
+});
+setInterval(() => DATA && render(true), 60000); // 每分钟刷新“下一项”和已过去的灰显
+loadHandle().then(h => { if (h) { fileHandle = h; document.getElementById('reloadBtn').hidden = false; } });
+</script>
+</body>
+</html>

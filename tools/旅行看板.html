@@ -337,7 +337,7 @@ function drawMap(items, numbering, dates) {
       const k = numbering.get(i), color = TYPE_COLOR[i.type] || TYPE_COLOR.其它;
       if (i.kind === 'stop' && i.lat != null && i.lng != null) {
         const ll = [i.lat, i.lng]; anchors.push([ll, ll]);
-        L.marker(ll, { icon: pin(color, k) }).bindPopup(`<b>${esc(i.name)}</b><br>${esc(d)} ${esc(i.start)}${i.end ? '–' + esc(i.end) : ''}<br>${esc(i.addr)}<br><a target="_blank" href="https://www.google.com/maps/search/?api=1&query=${i.lat},${i.lng}">在 Google 地图打开</a>`).addTo(layer);
+        L.marker(ll, { icon: pin(color, k) }).bindPopup(`<b>${esc(i.name)}</b><br>${esc(d)} ${esc(i.start)}${i.end ? '–' + esc(i.end) : ''}<br>${esc(i.addr)}<br><a target="_blank" href="https://www.google.com/maps/search/?api=1&query=${i.lat},${i.lng}">Google 地图</a> · <a target="_blank" href="https://uri.amap.com/marker?position=${i.lng},${i.lat}&name=${encodeURIComponent(i.name)}&coordinate=wgs84&src=trip-planner">高德地图</a>`).addTo(layer);
         if (state.sel === i) selLatLng = ll;
       }
       if (i.kind === 'move') {
@@ -351,7 +351,7 @@ function drawMap(items, numbering, dates) {
             : prof ? { color: '#6f9a5e', weight: 5, opacity: .9 }
             : { color: '#5f93b0', weight: 4, opacity: .85, dashArray: '14 6' };
           const line = L.polyline(fly ? gc(a, b) : bow(a, b), style)
-            .bindPopup(`<b>${MODE_ICON[i.mode] || ''} ${esc(i.no || i.mode)}</b><br>${esc(i.from)} → ${esc(i.to)}<br>${esc(i.start)} – ${i.edate && i.edate !== i.date ? esc(i.edate.slice(5)) + ' ' : ''}${esc(i.end)}`).addTo(layer);
+            .bindPopup(`<b>${MODE_ICON[i.mode] || ''} ${esc(i.no || i.mode)}</b><br>${esc(i.from)} → ${esc(i.to)}<br>${i.mode !== '航班' ? `<a target="_blank" href="https://www.google.com/maps/dir/?api=1&origin=${a.join(',')}&destination=${b.join(',')}">Google 路线</a> · <a target="_blank" href="https://uri.amap.com/navigation?from=${a[1]},${a[0]},${encodeURIComponent(i.from)}&to=${b[1]},${b[0]},${encodeURIComponent(i.to)}&mode=${{ 打车: 'car', 自驾: 'car', 步行: 'walk', 骑行: 'ride' }[i.mode] || 'bus'}&coordinate=wgs84&src=trip-planner">高德路线</a><br>` : ''}${esc(i.start)} – ${i.edate && i.edate !== i.date ? esc(i.edate.slice(5)) + ' ' : ''}${esc(i.end)}`).addTo(layer);
           if (prof) roadRoute(a, b, prof).then(pts => { if (pts && pts.length > 1) line.setLatLngs(pts); });
           L.circleMarker(b, { radius: 5, color: '#3a332c', weight: 1.5, fillColor: TYPE_COLOR.交通, fillOpacity: 1 }).bindTooltip(esc(i.to)).addTo(layer);
           if (state.sel === i) selLatLng = a;

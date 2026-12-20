@@ -204,14 +204,16 @@ function sketch(day) {
     `<polyline points="${PL(l.pts)}" ${STY[l.kind]}/>`).join('');
   // 航线在取景框边缘画一个小飞机
   const planes = legs.filter(l => l.kind === 'fly').map(l => {
-    const xy = l.pts.map(q => P({x: q[1], y: q[0]}));
-    const ins = xy.map(([x, y]) => x > 14 && x < W - 14 && y > 14 && y < H - 14);
-    let j = ins.indexOf(true); if (j < 0) return '';
-    let jj = ins.lastIndexOf(true);
-    const pick = (ins[0] ? jj : j);           // 起点在框内就画在离开的位置，否则画在进入的位置
-    const q = xy[pick], r = xy[Math.min(xy.length - 1, Math.max(0, pick + (ins[0] ? -1 : 1)))];
-    const ang = Math.atan2(ins[0] ? q[1] - r[1] : r[1] - q[1], ins[0] ? q[0] - r[0] : r[0] - q[0]) * 180 / Math.PI;
-    return `<text transform="translate(${q[0].toFixed(1)} ${q[1].toFixed(1)}) rotate(${ang.toFixed(0)})" class="pl">✈</text>`;
+    let xy = l.pts.map(q => P({x: q[1], y: q[0]}));
+    const M = 40, inside = ([x, y]) => x > M && x < W - M && y > M && y < H - M;
+    if (inside(xy[0]) === inside(xy[xy.length - 1])) return '';   // 整段都在框内或框外就不画
+    if (inside(xy[0])) xy = xy.reverse();                          // 统一成“从框外飞进来”
+    const j = xy.findIndex(inside), A = xy[j - 1], B = xy[j];
+    let t = 0; for (let i = 1; i <= 400; i++) { const q = [A[0] + (B[0] - A[0]) * i / 400, A[1] + (B[1] - A[1]) * i / 400]; if (inside(q)) { t = i / 400; break; } }
+    const q = [A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t];
+    const out = inside(l.pts.map(q => P({x: q[1], y: q[0]}))[0]);  // 起点在框内 = 飞出去
+    const ang = Math.atan2(B[1] - A[1], B[0] - A[0]) * 180 / Math.PI + (out ? 180 : 0);
+    return `<g transform="translate(${q[0].toFixed(1)} ${q[1].toFixed(1)}) rotate(${ang.toFixed(0)}) scale(1.5)"><path class="pl" d="M12 0 L-4 -3 L-8 -11 L-11 -11 L-7 -2 L-12 -2 L-14 -6 L-16 -6 L-15 0 L-16 6 L-14 6 L-12 2 L-7 2 L-11 11 L-8 11 L-4 3 Z"/></g>`;
   }).join('');
   const grid = [1, 2, 3, 4, 5, 6, 7].map(i => `<line x1="${i * W / 8}" y1="0" x2="${i * W / 8}" y2="${H}"/>`).join('') + [1, 2, 3].map(i => `<line x1="0" y1="${i * H / 4}" x2="${W}" y2="${i * H / 4}"/>`).join('');
   const seen = new Set();
@@ -226,7 +228,7 @@ function sketch(day) {
   const desc = [kinds.has('road') && '绿线为大致行车路线', kinds.has('walk') && '绿色点线为步行路线', kinds.has('rail') && '蓝色长虚线为火车/地铁示意', kinds.has('fly') && '蓝色虚线为航线'].filter(Boolean);
   return {
     svg: `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="当天路线示意图">
-      <style>.lb{font:600 24px "Klee One","Zen Maru Gothic",sans-serif;fill:currentColor;paint-order:stroke;stroke:var(--paper);stroke-width:7px}.nb{font:700 19px "Zen Maru Gothic",sans-serif;fill:#3a332c;text-anchor:middle}.pl{font:30px sans-serif;fill:#5f93b0;text-anchor:middle;dominant-baseline:central;paint-order:stroke;stroke:var(--paper);stroke-width:5px}</style>
+      <style>.lb{font:600 24px "Klee One","Zen Maru Gothic",sans-serif;fill:currentColor;paint-order:stroke;stroke:var(--paper);stroke-width:7px}.nb{font:700 19px "Zen Maru Gothic",sans-serif;fill:#3a332c;text-anchor:middle}.pl{fill:#5f93b0;stroke:var(--paper);stroke-width:2px;paint-order:stroke}</style>
       <g stroke="currentColor" opacity=".06">${grid}</g>
       <g fill="none" stroke="var(--ink)" stroke-opacity=".3" stroke-width="3" stroke-dasharray="2 7" stroke-linecap="round">${conn}</g>
       <g fill="none" stroke-linecap="round" stroke-linejoin="round">${lines}</g>

@@ -273,6 +273,41 @@ function pin(color, label) {
   return L.divIcon({ className: '', iconSize: [26, 26], iconAnchor: [13, 26], popupAnchor: [0, -24], html: `<div class="pin" style="background:${color}"><span>${label}</span></div>` });
 }
 
+
+// ---- 路线形状：航班画大圆航线，打车/步行等从开放路网 OSRM 取大致路线（结果存在浏览器里），取不到就画弧线 ----
+function gc(a, b, n = 64) {
+  const r = Math.PI / 180, [p1, l1, p2, l2] = [a[0] * r, a[1] * r, b[0] * r, b[1] * r];
+  const v = (p, l) => [Math.cos(p) * Math.cos(l), Math.cos(p) * Math.sin(l), Math.sin(p)];
+  const A = v(p1, l1), B = v(p2, l2), w = Math.acos(Math.min(1, A[0] * B[0] + A[1] * B[1] + A[2] * B[2]));
+  if (w < 1e-6) return [a, b];
+  const out = [];
+  for (let i = 0; i <= n; i++) {
+    const t = i / n, s1 = Math.sin((1 - t) * w) / Math.sin(w), s2 = Math.sin(t * w) / Math.sin(w);
+    const x = s1 * A[0] + s2 * B[0], y = s1 * A[1] + s2 * B[1], z = s1 * A[2] + s2 * B[2];
+    out.push([Math.atan2(z, Math.hypot(x, y)) / r, Math.atan2(y, x) / r]);
+  }
+  for (let i = 1; i < out.length; i++) while (out[i][1] - out[i - 1][1] > 180) out[i][1] -= 360; // 跨日界线时保持连续
+  for (let i = 1; i < out.length; i++) while (out[i][1] - out[i - 1][1] < -180) out[i][1] += 360;
+  return out;
+}
+function bow(a, b, f = .12, n = 24) {
+  const dy = b[0] - a[0], dx = b[1] - a[1], out = [];
+  for (let i = 0; i <= n; i++) { const t = i / n, h = 4 * f * t * (1 - t); out.push([a[0] + dy * t + dx * h, a[1] + dx * t - dy * h]); }
+  return out;
+}
+const ROUTE_PROFILE = { 打车: 'car', 自驾: 'car', 公交: 'car', 驾车: 'car', 步行: 'foot', 骑行: 'bike' };
+const ROUTE_URL = { car: 'https://router.project-osrm.org/route/v1/driving/', foot: 'https://routing.openstreetmap.de/routed-foot/route/v1/foot/', bike: 'https://routing.openstreetmap.de/routed-bike/route/v1/bike/' };
+const routeMem = {};
+function roadRoute(a, b, prof) {
+  const k = `route:${a.map(v => v.toFixed(5))};${b.map(v => v.toFixed(5))};${prof}`;
+  if (routeMem[k]) return routeMem[k];
+  try { const c = localStorage.getItem(k); if (c) return (routeMem[k] = Promise.resolve(JSON.parse(c))); } catch (e) {}
+  return (routeMem[k] = fetch(`${ROUTE_URL[prof]}${a[1]},${a[0]};${b[1]},${b[0]}?overview=full&geometries=geojson`)
+    .then(r => r.ok ? r.json() : Promise.reject(r.status))
+    .then(j => { const pts = j.routes[0].geometry.coordinates.map(([x, y]) => [+y.toFixed(5), +x.toFixed(5)]); try { localStorage.setItem(k, JSON.stringify(pts)); } catch (e) {} return pts; })
+    .catch(() => null));
+}
+
 function drawMap(items, numbering, dates) {
   if (!map) {
     map = L.map('map', { zoomControl: true });
@@ -291,37 +326,53 @@ function drawMap(items, numbering, dates) {
   for (const d of dates) {
     const day = items.filter(i => i.date === d);
     if (!day.length) continue;
-    const path = [];
+    const anchors = [];   // 每一项的 [起点, 终点]，用来画两项之间的浅色连线
     day.forEach(i => {
       const k = numbering.get(i), color = TYPE_COLOR[i.type] || TYPE_COLOR.其它;
       if (i.kind === 'stop' && i.lat != null && i.lng != null) {
-        const ll = [i.lat, i.lng]; path.push(ll);
+        const ll = [i.lat, i.lng]; anchors.push([ll, ll]);
         L.marker(ll, { icon: pin(color, k) }).bindPopup(`<b>${esc(i.name)}</b><br>${esc(d)} ${esc(i.start)}${i.end ? '–' + esc(i.end) : ''}<br>${esc(i.addr)}<br><a target="_blank" href="https://www.google.com/maps/search/?api=1&query=${i.lat},${i.lng}">在 Google 地图打开</a>`).addTo(layer);
         if (state.sel === i) selLatLng = ll;
       }
       if (i.kind === 'move') {
         const a = i.flat != null && i.flng != null ? [i.flat, i.flng] : null;
         const b = i.tlat != null && i.tlng != null ? [i.tlat, i.tlng] : null;
-        if (a) path.push(a);
+        anchors.push([a || b, b || a]);
         if (a && b) {
-          L.polyline([a, b], { color: '#6f9a5e', weight: 4, opacity: .85, dashArray: i.mode === '航班' ? '2 8' : null })
+          const fly = i.mode === '航班', prof = ROUTE_PROFILE[i.mode];
+          const style = fly ? { color: '#5f93b0', weight: 3, opacity: .9, dashArray: '8 8' }
+            : prof === 'foot' ? { color: '#6f9a5e', weight: 5, opacity: .9, dashArray: '1 9', lineCap: 'round' }
+            : prof ? { color: '#6f9a5e', weight: 5, opacity: .9 }
+            : { color: '#5f93b0', weight: 4, opacity: .85, dashArray: '14 6' };
+          const line = L.polyline(fly ? gc(a, b) : bow(a, b), style)
             .bindPopup(`<b>${MODE_ICON[i.mode] || ''} ${esc(i.no || i.mode)}</b><br>${esc(i.from)} → ${esc(i.to)}<br>${esc(i.start)} – ${esc(i.end)}`).addTo(layer);
+          if (prof) roadRoute(a, b, prof).then(pts => { if (pts && pts.length > 1) line.setLatLngs(pts); });
           L.circleMarker(b, { radius: 5, color: '#3a332c', weight: 1.5, fillColor: TYPE_COLOR.交通, fillOpacity: 1 }).bindTooltip(esc(i.to)).addTo(layer);
-          path.push(b);
           if (state.sel === i) selLatLng = a;
         }
         if (a) L.marker(a, { icon: pin(TYPE_COLOR.交通, k) }).bindPopup(`<b>${esc(i.from)}</b><br>${esc(i.start)} 出发：${esc(i.mode)} ${esc(i.no)}`).addTo(layer);
       }
     });
-    // 当天动线（不画航班这类长距离段之间的连线）
-    if (path.length > 1) L.polyline(path, { color: DAYC[dates.indexOf(d) % DAYC.length], weight: 2, opacity: .45 }).addTo(layer);
+    // 两项之间没有交通记录的，用当天颜色的浅色虚线连起来
+    for (let j = 1; j < anchors.length; j++) {
+      const a = anchors[j - 1][1], b = anchors[j][0];
+      if (a && b && Math.hypot(a[0] - b[0], a[1] - b[1]) > 0.0005)
+        L.polyline(bow(a, b, .08, 12), { color: DAYC[dates.indexOf(d) % DAYC.length], weight: 2, opacity: .5, dashArray: '2 6' }).addTo(layer);
+    }
   }
   if (selLatLng) map.setView(selLatLng, 15);
   else {
     // 默认缩放：避开航班起点这种极远的点，按当地点位聚焦
-    const pts = items.filter(i => i.kind === 'stop' && i.lat != null).map(i => [i.lat, i.lng]);
+    const all = [];
+    items.forEach(i => {
+      if (i.kind === 'stop' && i.lat != null) all.push([i.lat, i.lng]);
+      if (i.kind === 'move') { if (i.flat != null) all.push([i.flat, i.flng]); if (i.tlat != null) all.push([i.tlat, i.tlng]); }
+    });
+    const med = a => a.slice().sort((x, y) => x - y)[Math.floor(a.length / 2)];
+    const cy = all.length ? med(all.map(p => p[0])) : 0, cx = all.length ? med(all.map(p => p[1])) : 0;
+    const pts = all.filter(p => Math.hypot(p[0] - cy, p[1] - cx) < 2.5);
     const b = pts.length ? L.latLngBounds(pts) : layer.getBounds();
-    if (b.isValid()) map.fitBounds(b, { padding: [30, 30] }); else map.setView([35, 110], 3);
+    if (b.isValid()) map.fitBounds(b, { padding: [40, 40], maxZoom: 15 }); else map.setView([35, 110], 3);
   }
   setTimeout(() => map.invalidateSize(), 50);
 }

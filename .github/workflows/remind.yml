@@ -47,6 +47,9 @@ jobs:
           else
             python3 reminder/trip_reminder.py plan/旅行计划.xlsx --config "$RUNNER_TEMP/配置.xlsx"
           fi
+      - name: 更新示意地图路线
+        continue-on-error: true
+        run: python3 cloud/routes.py plan/旅行计划.xlsx plan/routes.json
       - name: 保存状态
         if: always()
         run: bash cloud/commit.sh "同步 OneDrive 与提醒状态"

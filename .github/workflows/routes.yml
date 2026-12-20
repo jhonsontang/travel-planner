@@ -1,0 +1,30 @@
+name: 计算示意地图路线
+# 给地面交通算出大致的行车 / 步行路线，存到 plan/routes.json。出门提醒的每日同步也会顺带跑一次。
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["plan/旅行计划.xlsx", "cloud/routes.py"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: onedrive
+  cancel-in-progress: false
+
+jobs:
+  routes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      TOKEN_KEY: ${{ secrets.TOKEN_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: 从 OneDrive 下载最新的 Excel
+        run: python3 cloud/onedrive.py download "travel/旅行计划.xlsx" plan/旅行计划.xlsx
+      - run: python3 cloud/routes.py plan/旅行计划.xlsx plan/routes.json
+      - name: 保存
+        if: always()
+        run: bash cloud/commit.sh "更新示意地图路线"

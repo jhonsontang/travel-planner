@@ -67,6 +67,15 @@ li.now .nm span{background:linear-gradient(transparent 55%,color-mix(in srgb,var
 .chips .ok{color:var(--shu);border:1.5px solid var(--shu);border-radius:50%;padding:2px 6px;transform:rotate(-8deg);font-weight:700}
 .gos{display:flex;flex-direction:column;gap:6px}.btns{display:flex;gap:8px;flex-wrap:wrap}.btn[hidden]{display:none}
 .btn.amap{background:#cfe2ec}.go.amap{background:#e8f1f6;color:#3a332c;font-size:13px;min-height:36px}
+.go.xhs{background:#fbe3e6;color:#c8283c;font-size:13px;min-height:36px}
+#food{margin-top:22px}.fh{font:400 20px "ZCOOL KuaiLe",cursive;margin:0 0 10px;display:inline-block;background:linear-gradient(transparent 60%,color-mix(in srgb,var(--sakura) 55%,transparent) 60%)}
+.rec{position:relative;background:var(--paper);border:1.5px dashed var(--line);border-radius:6px;padding:12px 14px;margin:0 0 12px}
+.rec:nth-child(odd){transform:rotate(-.4deg)}.rec:nth-child(even){transform:rotate(.4deg)}
+.rh{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}.rh b{font-size:17px}
+.meal{font:600 12px "Klee One",cursive;background:#f3e3b3;color:#3a332c;border-radius:4px;padding:1px 7px}
+.pr{margin-left:auto;font:13px "Klee One",cursive;color:var(--muted)}
+.rec p{margin:6px 0 0;font:14px/1.6 "Klee One",cursive}.rec .must{color:var(--shu)}
+.rgo{display:flex;gap:8px;margin-top:10px}.rgo .go{min-height:36px;padding:0 12px;font-size:13px}
 .go{font:600 14px "Klee One",cursive;text-decoration:none;border:1.5px solid var(--ink);border-radius:8px;min-height:44px;min-width:52px;display:grid;place-items:center;background:var(--paper)}
 .warn{color:var(--shu);font-size:13px;padding:6px 0 0 68px}
 footer{color:var(--muted);font-size:13px;padding:0 16px 32px}
@@ -87,6 +96,7 @@ footer{color:var(--muted);font-size:13px;padding:0 16px 32px}
   <div class="map" id="map"></div>
   <div class="maprow"><span id="mapnote"></span><span class="btns"><a class="btn" id="dayroute" target="_blank" rel="noopener">Google</a><a class="btn amap" id="dayamap" target="_blank" rel="noopener">高德</a></span></div>
   <ol id="list"></ol>
+  <section id="food" hidden><h2 class="fh">🍴 今日美食推荐</h2><div id="foodlist"></div></section>
 </div></main>
 <footer class="wrap" id="foot"></footer>
 <script>
@@ -142,6 +152,11 @@ document.addEventListener('click', e => {
   location.href = el.href;
   setTimeout(() => { if (!document.hidden) location.href = web; }, 2000);
 });
+// 小红书：手机上用 xhsdiscover:// 打开 App 搜索，电脑上打开网页搜索
+const xhs = kw => { const w = `https://www.xiaohongshu.com/search_result?keyword=${encodeURIComponent(kw)}`;
+  return [IOS || AND ? `xhsdiscover://search/result?keyword=${encodeURIComponent(kw)}` : w, w]; };
+const xhsBtn = kw => (([h, w]) => `<a class="go xhs" href="${esc(h)}" data-web="${esc(w)}" target="_blank" rel="noopener">小红书</a>`)(xhs(kw));
+const amapBtn = ([h, w], label = '高德') => `<a class="go amap" href="${esc(h)}" data-web="${esc(w)}" target="_blank" rel="noopener">${label}</a>`;
 const gdir = i => {
   const o = i.flat != null ? `${i.flat},${i.flng}` : i.from, d = i.tlat != null ? `${i.tlat},${i.tlng}` : i.to;
   return `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(o)}&destination=${encodeURIComponent(d)}${i.mode === '航班' ? '' : '&travelmode=transit'}`;
@@ -314,8 +329,16 @@ function render() {
     return `<li class="${cls}"><div class="tm">${i.start ? esc(i.start) : '<small>待定</small>'}<small>${i.end && i.end !== i.start ? (over ? `${+i.edate.slice(5, 7)}/${+i.edate.slice(8)} ` : '') + esc(i.end) : ''}</small></div>
       <div><div class="nm"><i style="background:${COL[i.type] || COL.其它}">${n + 1}</i><span>${esc(title(i))}</span></div>
       <div class="ds">${esc(desc)}${i.note ? ' · ' + esc(i.note) : ''}</div>${chips ? `<div class="chips">${chips}</div>` : ''}</div>
-      <div class="gos"><a class="go" href="${esc(link)}" target="_blank" rel="noopener">${i.k === 'move' ? '路线' : '导航'}</a>${(([h, w]) => `<a class="go amap" href="${esc(h)}" data-web="${esc(w)}" target="_blank" rel="noopener">高德</a>`)(i.k === 'move' ? amapDir(i) : amap(i.lat, i.lng, i.addr || i.name))}</div></li>${warn}`;
+      <div class="gos"><a class="go" href="${esc(link)}" target="_blank" rel="noopener">${i.k === 'move' ? '路线' : '导航'}</a>${amapBtn(i.k === 'move' ? amapDir(i) : amap(i.lat, i.lng, i.addr || i.name))}${i.k === 'stop' && !i.arr ? xhsBtn(i.name) : ''}</div></li>${warn}`;
   }).join('') || '<li><div></div><div class="ds">这一天还没有安排。</div></li>';
+  const recs = (DATA.recs || []).filter(r => r.date === cur && (!trip.id || r.trip === trip.id));
+  $('food').hidden = !recs.length;
+  $('foodlist').innerHTML = recs.map(r => `<div class="rec">
+      <div class="rh"><span class="meal">${esc(r.meal || '推荐')}</span><b>${esc(r.name)}</b>${r.price ? `<span class="pr">${esc(r.price)}</span>` : ''}</div>
+      <div class="ds">${esc([r.kind, r.addr].filter(Boolean).join(' · '))}</div>
+      ${r.why ? `<p>${esc(r.why)}</p>` : ''}${r.must ? `<p class="must">必点：${esc(r.must)}</p>` : ''}${r.note ? `<p class="ds">${esc(r.note)}</p>` : ''}
+      <div class="rgo"><a class="go" href="${esc(gmap(r.lat, r.lng, r.name + ' ' + r.addr))}" target="_blank" rel="noopener">Google</a>${amapBtn(amap(r.lat, r.lng, r.name))}${xhsBtn([r.city, r.name].filter(Boolean).join(' '))}</div>
+    </div>`).join('');
   header();
   document.querySelector('.days [aria-current=true]')?.scrollIntoView({inline: 'center', block: 'nearest'});
 }

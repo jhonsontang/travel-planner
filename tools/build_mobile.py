@@ -85,7 +85,11 @@ for i in items:
         if rk in routes:
             i["route"] = routes[rk]["pts"]
 items.sort(key=lambda i: (i["date"], i["start"]))
-data = {"trips": trips, "items": items, "built": dt.datetime.now().strftime("%Y-%m-%d %H:%M")}
+recs = [{"trip": s(r.get("行程ID")), "date": d(r.get("日期")), "meal": s(r.get("餐次")), "name": s(r.get("店名")),
+         "kind": s(r.get("类型")), "addr": s(r.get("地址")), "lat": n(r.get("纬度")), "lng": n(r.get("经度")),
+         "price": s(r.get("人均")), "why": s(r.get("推荐理由")), "must": s(r.get("必点")), "city": s(r.get("城市")),
+         "note": s(r.get("备注"))} for r in rows("美食推荐") if s(r.get("店名"))]
+data = {"trips": trips, "items": items, "recs": recs, "built": dt.datetime.now().strftime("%Y-%m-%d %H:%M")}
 js = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
 html = open(tpl, encoding="utf-8").read().replace("/*__DATA__*/null", js)
 open(out, "w", encoding="utf-8").write(html)

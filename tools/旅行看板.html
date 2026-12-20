@@ -72,6 +72,15 @@
   .empty.drag { border-color: var(--accent); }
   .pin { width: 28px; height: 28px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); display: grid; place-items: center; border: 2px solid #3a332c; box-shadow: 2px 2px 0 rgba(58,51,44,.35); }
   .pin span { transform: rotate(45deg); color: #3a332c; font-size: 12px; font-weight: 700; }
+  .recs { margin: 6px 18px 14px; padding: 10px 12px; border: 1.5px dashed var(--line); border-radius: 6px; background: color-mix(in srgb, #f3e3b3 18%, var(--paper)); }
+  .recs .rt { font: 400 16px "ZCOOL KuaiLe", var(--hand); margin-bottom: 4px; }
+  .rec { padding: 8px 0; border-top: 1px dotted var(--line); }
+  .rec:first-of-type { border-top: none; }
+  .rec .meal { font: 600 12px var(--hand); background: #f3e3b3; color: #3a332c; border-radius: 4px; padding: 0 6px; margin-right: 6px; }
+  .rec .must { color: var(--shu); }
+  .rec .links { margin-top: 4px; display: flex; gap: 12px; font: 600 13px var(--hand); }
+  .rec .links a { color: var(--ink); }
+  .fork { width: 24px; height: 24px; border-radius: 50%; background: #fbe3e6; border: 1.5px solid #3a332c; display: grid; place-items: center; font-size: 13px; }
 </style>
 </head>
 <body>
@@ -158,7 +167,10 @@ function parse(wb) {
     addr: `${[i.mode, i.no].filter(Boolean).join(' ')}，${i.date.slice(5)} ${i.start} 从 ${i.from} 出发`, lat: i.tlat, lng: i.tlng,
     ref: '', cost: null, cur: '', status: i.status, note: '' }));
   items.sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
-  return { trips, items };
+  const recs = rows(wb, '美食推荐').filter(r => str(r['店名'])).map(r => ({ trip: str(r['行程ID']), date: toDate(r['日期']), meal: str(r['餐次']),
+    name: str(r['店名']), kind: str(r['类型']), addr: str(r['地址']), lat: num(r['纬度']), lng: num(r['经度']), price: str(r['人均']),
+    why: str(r['推荐理由']), must: str(r['必点']), city: str(r['城市']), note: str(r['备注']) }));
+  return { trips, items, recs };
 }
 
 // ---------- 读取文件 ----------
@@ -259,6 +271,13 @@ function render(skipMap) {
         <div class="dot" style="background:${color}">${seq}</div>
         <div><div class="n">${title}${tags}</div><div class="d">${esc(desc)}${i.note ? ' · ' + esc(i.note) : ''}</div></div></div>`;
     });
+    const recs = (DATA.recs || []).filter(r => r.date === d && (!state.trip || r.trip === state.trip));
+    if (recs.length) html += `<div class="recs"><div class="rt">🍴 美食推荐</div>` + recs.map(r => `<div class="rec">
+        <div><span class="meal">${esc(r.meal || '推荐')}</span><b>${esc(r.name)}</b> <span class="muted">${esc(r.kind)}${r.price ? ' · ' + esc(r.price) : ''}</span></div>
+        <div class="d">${esc(r.why)}${r.must ? `<br><span class="must">必点：${esc(r.must)}</span>` : ''}${r.note ? `<br>${esc(r.note)}` : ''}</div>
+        <div class="links"><a target="_blank" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(r.name + ' ' + r.addr)}">Google</a>
+        <a target="_blank" href="https://uri.amap.com/marker?position=${r.lng},${r.lat}&name=${encodeURIComponent(r.name)}&coordinate=wgs84&src=trip-planner">高德</a>
+        <a target="_blank" href="https://www.xiaohongshu.com/search_result?keyword=${encodeURIComponent([r.city, r.name].filter(Boolean).join(' '))}">小红书</a></div></div>`).join('') + '</div>';
     html += '</div>';
   }
   tl.innerHTML = html || '<p class="muted" style="padding:16px">这个行程还没有安排。</p>';
@@ -366,6 +385,11 @@ function drawMap(items, numbering, dates) {
         L.polyline(bow(a, b, .08, 12), { color: DAYC[dates.indexOf(d) % DAYC.length], weight: 2, opacity: .5, dashArray: '2 6' }).addTo(layer);
     }
   }
+  // 美食推荐：小圆点 🍴，点开看推荐理由
+  (DATA.recs || []).filter(r => r.lat != null && dates.includes(r.date) && (!state.trip || r.trip === state.trip)).forEach(r => {
+    L.marker([r.lat, r.lng], { icon: L.divIcon({ className: '', iconSize: [24, 24], iconAnchor: [12, 12], html: '<div class="fork">🍴</div>' }) })
+      .bindPopup(`<b>${esc(r.name)}</b><br>${esc(r.date.slice(5))} ${esc(r.meal)}<br>${esc(r.why)}<br><a target="_blank" href="https://www.xiaohongshu.com/search_result?keyword=${encodeURIComponent([r.city, r.name].filter(Boolean).join(' '))}">在小红书搜</a>`).addTo(layer);
+  });
   if (selLatLng) map.setView(selLatLng, 15);
   else {
     // 默认缩放：避开航班起点这种极远的点，按当地点位聚焦

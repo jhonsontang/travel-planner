@@ -22,9 +22,25 @@ jobs:
       TOKEN_KEY: ${{ secrets.TOKEN_KEY }}
     steps:
       - uses: actions/checkout@v4
-      - name: 从 OneDrive 下载最新的 Excel
-        run: python3 cloud/onedrive.py download "travel/旅行计划.xlsx" plan/旅行计划.xlsx
-      - run: python3 cloud/routes.py plan/旅行计划.xlsx plan/routes.json
+      # 推送触发时直接用仓库里的 Excel，不碰 OneDrive（避免和“上传 Excel”同时改令牌和文件）；
+      # 手动运行时从 OneDrive 下载到临时目录，只读不写回 plan/
+      - name: 准备 Excel
+        id: src
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            echo "path=plan/旅行计划.xlsx" >> "$GITHUB_OUTPUT"
+          else
+            python3 cloud/onedrive.py download "travel/旅行计划.xlsx" "$RUNNER_TEMP/plan.xlsx"
+            echo "path=$RUNNER_TEMP/plan.xlsx" >> "$GITHUB_OUTPUT"
+          fi
+      - run: python3 cloud/routes.py "${{ steps.src.outputs.path }}" plan/routes.json
       - name: 保存
         if: always()
-        run: bash cloud/commit.sh "更新示意地图路线"
+        run: |
+          git config user.name "trip-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add plan/routes.json state/token.enc
+          if git diff --cached --quiet; then echo "没有变化"; exit 0; fi
+          git commit -q -m "更新示意地图路线"
+          for i in 1 2 3; do git pull -q --rebase origin main && git push -q origin HEAD:main && exit 0; sleep 3; done
+          exit 1

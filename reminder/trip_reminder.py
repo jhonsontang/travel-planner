@@ -144,6 +144,11 @@ def load_plan(path):
         if not d or not t:
             continue
         tz = tzof(s(r.get("行程ID")))
+        if s(r.get("时区")):  # 日程行可以单独指定时区（例如同一行程跨了时区）
+            try:
+                tz = ZoneInfo(s(r.get("时区")))
+            except Exception:
+                pass
         lat, lng = fnum(r.get("纬度")), fnum(r.get("经度"))
         events.append({
             "key": "日程:" + (s(r.get("ID")) or s(r.get("名称"))) + ":" + d.isoformat(),

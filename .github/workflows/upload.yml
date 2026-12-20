@@ -1,0 +1,29 @@
+name: 上传 Excel 到 OneDrive
+# Claude 改了仓库里的 plan/旅行计划.xlsx 并推送后，自动上传到 OneDrive。
+# 如果 OneDrive 上的文件在这之后被别人改过，不会覆盖，会把云端版本存成 plan/旅行计划.云端版本-时间.xlsx。
+on:
+  push:
+    branches: [main]
+    paths: ["plan/旅行计划.xlsx"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: onedrive
+  cancel-in-progress: false
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      TOKEN_KEY: ${{ secrets.TOKEN_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 cloud/onedrive.py upload plan/旅行计划.xlsx "travel/旅行计划.xlsx"
+      - name: 保存状态
+        if: always()
+        run: bash cloud/commit.sh "上传 Excel 到 OneDrive"

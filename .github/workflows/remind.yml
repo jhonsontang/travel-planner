@@ -1,0 +1,49 @@
+name: 出门提醒
+# 旅行期间每 10 分钟检查一次；平时每天一次，只把 OneDrive 上最新的 Excel 拉回仓库。
+# 新行程的日期定了以后，把第一行 cron 改成对应的月/日（UTC 时间，前后各多留一天）。
+on:
+  schedule:
+    - cron: "*/10 * 10-13 5 *"   # 2027-05-11 ~ 05-13 布达佩斯
+    - cron: "23 5 * * *"         # 每天 05:23 UTC 同步一次
+  workflow_dispatch:
+    inputs:
+      now:
+        description: "测试用：假装现在是行程当地时间，例如 2027-05-11 14:40（留空=真实时间）"
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: onedrive
+  cancel-in-progress: false
+
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      TOKEN_KEY: ${{ secrets.TOKEN_KEY }}
+      NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+      SERPAPI_KEY: ${{ secrets.SERPAPI_KEY }}
+      TRIP_RUNNER: cloud
+      TRIP_STATE: state/reminder.json
+    steps:
+      - uses: actions/checkout@v4
+      - name: 从 OneDrive 下载最新的 Excel
+        run: |
+          python3 cloud/onedrive.py download "travel/旅行计划.xlsx" plan/旅行计划.xlsx
+          python3 cloud/onedrive.py download "travel/配置.xlsx" "$RUNNER_TEMP/配置.xlsx"
+      - name: 检查并推送提醒
+        env:
+          FAKE_NOW: ${{ inputs.now }}
+        run: |
+          if [ -n "$FAKE_NOW" ]; then
+            python3 reminder/trip_reminder.py plan/旅行计划.xlsx --config "$RUNNER_TEMP/配置.xlsx" --dry-run --now "$FAKE_NOW"
+          else
+            python3 reminder/trip_reminder.py plan/旅行计划.xlsx --config "$RUNNER_TEMP/配置.xlsx"
+          fi
+      - name: 保存状态
+        if: always()
+        run: bash cloud/commit.sh "同步 OneDrive 与提醒状态"

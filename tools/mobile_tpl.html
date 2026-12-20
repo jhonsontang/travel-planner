@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>旅行看板</title>
+<meta name="claude:search" content="手机上查看旅行行程的看板：顶部是行程名称、日期和下一项安排，下面按天切换，每天有一张路线示意图和按时间排列的日程与交通。每一项都能一键在地图里导航。类似登机牌加行程单的旅行日程表。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1420);--ink:light-dark(#141821,#eef1f7);--muted:light-dark(#5d6675,#9aa4b5);--line:light-dark(#e4e7ee,#273044);--band:light-dark(#1f4fd8,#1a3a9e);--accent:#ff5a36;--card:light-dark(#f5f7fb,#171e2e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans SC",-apple-system,"PingFang SC",sans-serif;overflow-x:clip}
+a{color:inherit}
+header{background:var(--band);color:#fff;padding:28px 16px 22px}
+.wrap{max-width:860px;margin:0 auto}
+h1{font-size:clamp(30px,7vw,46px);line-height:1.05;font-weight:900;margin:0 0 8px}
+.sub{opacity:.85;font-size:15px}
+.next{margin-top:18px;background:rgba(255,255,255,.12);border-radius:14px;padding:12px 14px;display:flex;gap:12px;align-items:center}
+.next b{display:block;font-size:17px}
+.next .when{flex:none;white-space:nowrap;font-size:26px;font-weight:900;font-variant-numeric:tabular-nums;color:#fff;border-right:2px solid var(--accent);padding-right:12px;line-height:1.1;text-align:center}
+.next .when small{display:block;white-space:nowrap;font-size:12px;font-weight:500;opacity:.8}
+nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+.days{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;padding:10px 16px;scrollbar-width:none}
+.days a{flex:none;scroll-snap-align:start;text-decoration:none;border:1px solid var(--line);border-radius:999px;padding:8px 14px;font-size:14px;min-height:44px;display:flex;align-items:center;gap:6px;white-space:nowrap}
+.days a[aria-current=true]{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:700}
+.days a .today{width:7px;height:7px;border-radius:50%;background:var(--accent)}
+main{padding:0 16px 40px}
+.map{margin:16px 0 6px;background:var(--card);border-radius:16px;overflow:hidden}
+.map svg{display:block;width:100%;height:auto}
+.maprow{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;font-size:13px;color:var(--muted);margin-bottom:8px}
+.btn{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:10px;background:var(--accent);color:#fff;text-decoration:none;font-weight:700;font-size:14px}
+ol{list-style:none;margin:0;padding:0}
+li{display:grid;grid-template-columns:54px 1fr auto;gap:10px;padding:14px 0;border-bottom:1px solid var(--line);align-items:start}
+li.past{opacity:.45}
+li.now{background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 12%,transparent),transparent);margin:0 -16px;padding-inline:16px}
+.tm{font-weight:700;font-variant-numeric:tabular-nums;font-size:17px;line-height:1.2}
+.tm small{display:block;color:var(--muted);font-weight:400;font-size:13px}
+.nm{font-weight:700;font-size:16px;line-height:1.35;display:flex;gap:8px;align-items:baseline}
+.nm i{flex:none;width:20px;height:20px;border-radius:50%;color:#fff;font-style:normal;font-size:11px;display:inline-grid;place-items:center;transform:translateY(3px)}
+.ds{color:var(--muted);font-size:13px;margin-top:2px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.chips span{font-size:12px;border:1px solid var(--line);border-radius:6px;padding:0 6px;color:var(--muted)}
+.chips .ok{color:#0f8a4b;border-color:#0f8a4b}
+.go{font-size:13px;text-decoration:none;border:1px solid var(--line);border-radius:10px;min-height:44px;min-width:52px;display:grid;place-items:center;font-weight:500}
+.warn{color:#c2410c;font-size:13px;padding:6px 0 0 64px}
+footer{color:var(--muted);font-size:13px;padding:0 16px 32px}
+@media (prefers-reduced-motion:no-preference){.days{scroll-behavior:smooth}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <h1 id="title">旅行看板</h1>
+  <div class="sub" id="sub"></div>
+  <div class="next" id="next" hidden></div>
+</div></header>
+<nav><div class="wrap"><div class="days" id="days"></div></div></nav>
+<main class="wrap">
+  <div class="map" id="map"></div>
+  <div class="maprow"><span id="mapnote"></span><a class="btn" id="dayroute" target="_blank" rel="noopener">在 Google 地图看当天路线</a></div>
+  <ol id="list"></ol>
+</main>
+<footer class="wrap" id="foot"></footer>
+<script>
+{
+const DATA = /*__DATA__*/null;
+const COL = {景点:'#1f4fd8',餐饮:'#ff5a36',住宿:'#7c3aed',活动:'#0891b2',购物:'#db2777',其它:'#64748b',交通:'#0f8a4b'};
+const MODE = {航班:'飞机',高铁:'高铁',火车:'火车',地铁:'地铁',公交:'巴士',打车:'打车',步行:'步行',自驾:'自驾',轮渡:'轮渡'};
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $ = id => document.getElementById(id);
+const wk = d => '日一二三四五六'[new Date(d + 'T12:00:00').getDay()];
+const pad = n => String(n).padStart(2, '0');
+
+const trip = DATA.trips.find(t => DATA.items.some(i => i.trip === t.id && (i.date >= nowKey(t.tz).slice(0, 10)))) || DATA.trips[0] || {};
+const items = DATA.items.filter(i => !trip.id || i.trip === trip.id);
+function dayRange(a, b) { const out = []; if (!a || !b) return out; for (let d = new Date(a + 'T12:00:00Z'); d.toISOString().slice(0, 10) <= b && out.length < 60; d.setUTCDate(d.getUTCDate() + 1)) out.push(d.toISOString().slice(0, 10)); return out; }
+const dates = [...new Set(items.map(i => i.date).concat(dayRange(trip.start, trip.end)))].sort();
+
+function nowKey(tz) {
+  try { return new Intl.DateTimeFormat('sv-SE', {timeZone: tz || undefined, year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', hour12:false}).format(new Date()).replace(',', ''); }
+  catch { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`; }
+}
+const title = i => i.k === 'move' ? `${i.from} → ${i.to}` : i.name;
+const gmap = (lat, lng, q) => lat != null ? `https://www.google.com/maps/search/?api=1&query=${lat},${lng}` : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
+const gdir = i => {
+  const o = i.flat != null ? `${i.flat},${i.flng}` : i.from, d = i.tlat != null ? `${i.tlat},${i.tlng}` : i.to;
+  return `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(o)}&destination=${encodeURIComponent(d)}${i.mode === '航班' ? '' : '&travelmode=transit'}`;
+};
+
+$('title').textContent = trip.name || '旅行看板';
+$('sub').textContent = [trip.dest, trip.start && `${trip.start.slice(5)} 至 ${trip.end.slice(5)}`, `${dates.length} 天 · ${items.length} 项安排`].filter(Boolean).join(' · ');
+$('foot').textContent = `数据快照：${DATA.built}，来自 OneDrive/travel/旅行计划.xlsx。改了 Excel 后让 Claude “更新手机看板”即可。`;
+
+function header() {
+  const nk = nowKey(trip.tz), nx = items.find(i => `${i.date} ${i.start}` > nk);
+  const el = $('next');
+  if (!nx) { el.hidden = true; return; }
+  el.hidden = false;
+  const sameDay = nx.date === nk.slice(0, 10);
+  el.innerHTML = `<div class="when">${nx.start ? esc(nx.start) : '<span style="font-size:18px">时间待定</span>'}<small>${sameDay ? '今天' : esc(nx.date.slice(5)) + ' 周' + wk(nx.date)}</small></div>
+    <div><span style="font-size:13px;opacity:.8">下一项</span><b>${esc(title(nx))}</b><span style="font-size:13px;opacity:.85">${esc(nx.k === 'move' ? [MODE[nx.mode] || nx.mode, nx.no].filter(Boolean).join(' ') : nx.addr)}</span></div>`;
+}
+
+function pick() {
+  const h = location.hash.match(/^#d(\d+)$/);
+  if (h && dates[h[1] - 1]) return dates[h[1] - 1];
+  const today = nowKey(trip.tz).slice(0, 10);
+  return dates.includes(today) ? today : dates[0];
+}
+
+function sketch(day) {
+  // 当天的点：景点坐标 + 交通的起终点；离中心太远的（比如航班出发地）只做文字说明
+  const pts = [];
+  day.forEach((i, n) => {
+    if (i.k === 'stop' && i.lat != null) pts.push({x: i.lng, y: i.lat, n: n + 1, c: COL[i.type] || COL.其它, label: i.name});
+    if (i.k === 'move') {
+      if (i.flat != null) pts.push({x: i.flng, y: i.flat, n: n + 1, c: COL.交通, label: i.from});
+      if (i.tlat != null) pts.push({x: i.tlng, y: i.tlat, n: null, c: COL.交通, label: i.to});
+    }
+  });
+  if (!pts.length) return {svg: '', note: '当天没有坐标，地图示意图从略。'};
+  const med = a => a.slice().sort((p, q) => p - q)[Math.floor(a.length / 2)];
+  const cx = med(pts.map(p => p.x)), cy = med(pts.map(p => p.y));
+  const near = pts.filter(p => Math.hypot(p.x - cx, p.y - cy) < 2.5);
+  const far = [...new Set(pts.filter(p => !near.includes(p)).map(p => p.label))];
+  const k = Math.cos(cy * Math.PI / 180);
+  let x0 = Math.min(...near.map(p => p.x * k)), x1 = Math.max(...near.map(p => p.x * k));
+  let y0 = Math.min(...near.map(p => p.y)), y1 = Math.max(...near.map(p => p.y));
+  const span = Math.max(x1 - x0, y1 - y0, 0.01);
+  const W = 800, H = 460, m = 70, sc = Math.min((W - 2 * m) / Math.max(x1 - x0, span * .3), (H - 2 * m) / Math.max(y1 - y0, span * .3));
+  const mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+  const P = p => [W / 2 + (p.x * k - mx) * sc, H / 2 - (p.y - my) * sc];
+  const path = near.map(p => P(p).map(v => v.toFixed(1)).join(',')).join(' ');
+  const grid = [1, 2, 3, 4, 5, 6, 7].map(i => `<line x1="${i * W / 8}" y1="0" x2="${i * W / 8}" y2="${H}"/>`).join('') + [1, 2, 3].map(i => `<line x1="0" y1="${i * H / 4}" x2="${W}" y2="${i * H / 4}"/>`).join('');
+  const seen = new Set();
+  const dots = near.map(p => {
+    const [x, y] = P(p), key = `${Math.round(x / 24)},${Math.round(y / 24)}`, dup = seen.has(key); seen.add(key);
+    const lab = dup ? '' : `<text x="${x + 25}" y="${y + 8}" class="lb">${esc(p.label.length > 8 ? p.label.slice(0, 8) + '…' : p.label)}</text>`;
+    return p.n ? `<circle cx="${x}" cy="${y}" r="19" fill="${p.c}" stroke="#fff" stroke-width="3"/><text x="${x}" y="${y + 6.5}" class="nb">${p.n}</text>${lab}`
+               : `<circle cx="${x}" cy="${y}" r="9" fill="${p.c}" stroke="#fff" stroke-width="3"/>${lab}`;
+  }).join('');
+  const kmPerPx = 111 / sc; const bar = [0.5, 1, 2, 5, 10, 20, 50].find(v => v / kmPerPx > 60) || 50;
+  return {
+    svg: `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="当天路线示意图">
+      <style>.lb{font:500 24px "Noto Sans SC",sans-serif;fill:currentColor;paint-order:stroke;stroke:var(--card);stroke-width:7px}.nb{font:700 18px sans-serif;fill:#fff;text-anchor:middle}</style>
+      <g stroke="currentColor" opacity=".06">${grid}</g>
+      <polyline points="${path}" fill="none" stroke="var(--ink)" stroke-opacity=".35" stroke-width="3" stroke-dasharray="2 7" stroke-linecap="round"/>
+      ${dots}
+      <g transform="translate(20 ${H - 20})" opacity=".6"><line x1="0" y1="0" x2="${(bar / kmPerPx).toFixed(1)}" y2="0" stroke="currentColor" stroke-width="2"/><text x="0" y="-6" style="font:20px sans-serif;fill:currentColor">${bar} km</text></g>
+    </svg>`,
+    note: far.length ? `示意图未画出远处的 ${far.join('、')}` : '示意图，非实际比例底图'
+  };
+}
+
+function render() {
+  const cur = pick(), nk = nowKey(trip.tz), today = nk.slice(0, 10);
+  $('days').innerHTML = dates.map((d, i) => `<a href="#d${i + 1}" aria-current="${d === cur}">${d === today ? '<span class="today"></span>' : ''}D${i + 1} · ${d.slice(5)} 周${wk(d)}</a>`).join('');
+  const day = items.filter(i => i.date === cur);
+  const sk = sketch(day);
+  $('map').innerHTML = sk.svg; $('map').hidden = !sk.svg; $('mapnote').textContent = sk.note;
+  const stops = day.filter(i => i.k === 'stop' && i.lat != null).map(i => `${i.lat},${i.lng}`);
+  const r = $('dayroute');
+  if (stops.length >= 2) {
+    r.hidden = false;
+    r.href = `https://www.google.com/maps/dir/?api=1&origin=${stops[0]}&destination=${stops.at(-1)}` + (stops.length > 2 ? `&waypoints=${encodeURIComponent(stops.slice(1, -1).slice(0, 8).join('|'))}` : '');
+  } else r.hidden = true;
+
+  let prevEnd = null;
+  const mins = t => t ? +t.slice(0, 2) * 60 + +t.slice(3) : null;
+  $('list').innerHTML = day.map((i, n) => {
+    const s = mins(i.start), warn = prevEnd != null && s != null && s < prevEnd ? `<div class="warn">与上一项时间重叠 ${prevEnd - s} 分钟</div>` : '';
+    prevEnd = mins(i.end) ?? s;
+    const k1 = `${i.date} ${i.start}`, k2 = `${i.date} ${i.end || i.start}`;
+    const cls = k2 < nk ? 'past' : (k1 <= nk && nk <= k2 ? 'now' : '');
+    const chips = [i.status === '已预订' && '<span class="ok">已预订</span>', i.ref && `<span>预订号 ${esc(i.ref)}</span>`, i.cost && `<span>${i.cost.toLocaleString()} ${esc(i.cur)}</span>`].filter(Boolean).join('');
+    const desc = i.k === 'move' ? [MODE[i.mode] || i.mode, i.no].filter(Boolean).join(' · ') : i.addr;
+    const link = i.k === 'move' ? gdir(i) : gmap(i.lat, i.lng, i.addr || i.name);
+    return `<li class="${cls}"><div class="tm">${i.start ? esc(i.start) : '<small>待定</small>'}<small>${i.end && i.end !== i.start ? esc(i.end) : ''}</small></div>
+      <div><div class="nm"><i style="background:${COL[i.type] || COL.其它}">${n + 1}</i><span>${esc(title(i))}</span></div>
+      <div class="ds">${esc(desc)}${i.note ? ' · ' + esc(i.note) : ''}</div>${chips ? `<div class="chips">${chips}</div>` : ''}</div>
+      <a class="go" href="${esc(link)}" target="_blank" rel="noopener">${i.k === 'move' ? '路线' : '导航'}</a></li>${warn}`;
+  }).join('') || '<li><div></div><div class="ds">这一天还没有安排。</div></li>';
+  header();
+  document.querySelector('.days [aria-current=true]')?.scrollIntoView({inline: 'center', block: 'nearest'});
+}
+addEventListener('hashchange', render);
+setInterval(render, 60000);
+render();
+}
+</script>
+</body>
+</html>

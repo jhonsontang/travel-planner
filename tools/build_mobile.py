@@ -1,0 +1,75 @@
+"""把 旅行计划.xlsx 转成手机看板页面（数据快照内嵌在页面里）。
+用法: python3 build_mobile.py 旅行计划.xlsx 模板.html 输出.html
+"""
+import datetime as dt
+import json
+import sys
+import openpyxl
+
+src, tpl, out = sys.argv[1:4]
+wb = openpyxl.load_workbook(src, data_only=True)
+
+
+def rows(name):
+    if name not in wb.sheetnames:
+        return []
+    it = wb[name].iter_rows(values_only=True)
+    head = [str(h).strip() if h else "" for h in next(it)]
+    return [dict(zip(head, r)) for r in it if any(v not in (None, "") for v in r)]
+
+
+def s(v):
+    if v is None:
+        return ""
+    if isinstance(v, float) and v.is_integer():
+        v = int(v)
+    return str(v).strip()
+
+
+def d(v):
+    if isinstance(v, dt.datetime):
+        return v.date().isoformat()
+    if isinstance(v, dt.date):
+        return v.isoformat()
+    return s(v)[:10]
+
+
+def t(v):
+    if isinstance(v, (dt.time, dt.datetime)):
+        return v.strftime("%H:%M")
+    return s(v)[:5]
+
+
+def n(v):
+    try:
+        return float(v) if v not in (None, "") else None
+    except (TypeError, ValueError):
+        return None
+
+
+trips = [{"id": s(r.get("行程ID")), "name": s(r.get("名称")), "dest": s(r.get("目的地")),
+          "start": d(r.get("开始日期")), "end": d(r.get("结束日期")), "tz": s(r.get("时区")),
+          "budget": n(r.get("预算")), "cur": s(r.get("货币"))} for r in rows("行程") if s(r.get("行程ID"))]
+items = []
+for r in rows("日程"):
+    if not s(r.get("名称")) or s(r.get("状态")) == "取消":
+        continue
+    items.append({"k": "stop", "trip": s(r.get("行程ID")), "date": d(r.get("日期")), "start": t(r.get("开始时间")),
+                  "end": t(r.get("结束时间")), "type": s(r.get("类型")) or "其它", "name": s(r.get("名称")),
+                  "addr": s(r.get("地址")), "lat": n(r.get("纬度")), "lng": n(r.get("经度")), "ref": s(r.get("预订号")),
+                  "cost": n(r.get("费用")), "cur": s(r.get("货币")), "status": s(r.get("状态")), "note": s(r.get("备注"))})
+for r in rows("交通"):
+    if s(r.get("状态")) == "取消" or not (s(r.get("出发地")) or s(r.get("到达地"))):
+        continue
+    items.append({"k": "move", "trip": s(r.get("行程ID")), "date": d(r.get("日期")), "start": t(r.get("出发时间")),
+                  "end": t(r.get("到达时间")), "type": "交通", "mode": s(r.get("方式")) or "其它", "no": s(r.get("班次号")),
+                  "from": s(r.get("出发地")), "flat": n(r.get("出发纬度")), "flng": n(r.get("出发经度")),
+                  "to": s(r.get("到达地")), "tlat": n(r.get("到达纬度")), "tlng": n(r.get("到达经度")),
+                  "ref": s(r.get("预订号")), "cost": n(r.get("费用")), "cur": s(r.get("货币")),
+                  "status": s(r.get("状态")), "note": s(r.get("备注"))})
+items.sort(key=lambda i: (i["date"], i["start"]))
+data = {"trips": trips, "items": items, "built": dt.datetime.now().strftime("%Y-%m-%d %H:%M")}
+js = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
+html = open(tpl, encoding="utf-8").read().replace("/*__DATA__*/null", js)
+open(out, "w", encoding="utf-8").write(html)
+print("items", len(items), "->", out)

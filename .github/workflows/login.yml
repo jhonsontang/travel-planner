@@ -1,0 +1,28 @@
+name: OneDrive 登录
+# 一次性：手动运行后，在运行日志（或手机 ntfy）里拿到验证码，去微软页面登录授权。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: onedrive
+  cancel-in-progress: false
+
+jobs:
+  login:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      TOKEN_KEY: ${{ secrets.TOKEN_KEY }}
+      NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 cloud/onedrive.py login
+      - name: 试着读一下 OneDrive
+        run: python3 cloud/onedrive.py download "travel/旅行计划.xlsx" plan/旅行计划.xlsx
+      - name: 保存令牌
+        if: always()
+        run: bash cloud/commit.sh "OneDrive 登录"

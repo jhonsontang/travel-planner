@@ -172,13 +172,21 @@ def load_plan(path):
                 tz = ZoneInfo(s(r.get("出发时区")))
             except Exception:
                 pass
+        arrive_tz = tzof(s(r.get("行程ID"))) or tz
+        if s(r.get("到达时区")):
+            try:
+                arrive_tz = ZoneInfo(s(r.get("到达时区")))
+            except Exception:
+                pass
         flat, flng = fnum(r.get("出发纬度")), fnum(r.get("出发经度"))
         tlat, tlng = fnum(r.get("到达纬度")), fnum(r.get("到达经度"))
         mode, no = s(r.get("方式")), s(r.get("班次号"))
         events.append({
             "key": "交通:" + (s(r.get("ID")) or no or s(r.get("出发地"))) + ":" + d.isoformat(),
             "kind": "move", "type": mode, "trip": s(r.get("行程ID")),
-            "start": dt.datetime.combine(d, t, tz), "end": _end(d, r.get("到达时间"), tzof(s(r.get("行程ID"))) or tz),
+            "start": dt.datetime.combine(d, t, tz),
+            # 到达日期 / 到达时区 可以不填：默认和出发同一天，时区用行程时区
+            "end": _end(to_date(r.get("到达日期")) or d, r.get("到达时间"), arrive_tz),
             "title": f"{mode} {no}".strip() + f"：{s(r.get('出发地'))} → {s(r.get('到达地'))}",
             "place": s(r.get("出发地")), "coords": (flat, flng) if flat is not None and flng is not None else None,
             "end_place": s(r.get("到达地")), "end_coords": (tlat, tlng) if tlat is not None and tlng is not None else None,
@@ -205,7 +213,8 @@ def previous_location(events, ev):
             break
         if e["trip"] == ev["trip"] and aware(e["start"]) < aware(ev["start"]):
             prev = e
-    if not prev or prev["start"].date() != ev["start"].date():
+    same_day = prev and ev["start"].date() in (prev["start"].date(), prev["end"].date() if prev.get("end") else None)
+    if not same_day:  # 跨天到达的航班（比如 5/13 起飞 5/14 落地）也算当天的上一项
         # 隔夜：找当前行程里最近的住宿
         hotels = [e for e in events if e["trip"] == ev["trip"] and e["type"] == "住宿" and aware(e["start"]) < aware(ev["start"])]
         if hotels:

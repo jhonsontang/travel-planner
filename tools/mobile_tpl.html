@@ -111,7 +111,7 @@ const gdir = i => {
 };
 
 $('title').textContent = trip.name || '旅行看板';
-$('sub').textContent = [trip.dest, trip.start && `${trip.start.slice(5)} 至 ${trip.end.slice(5)}`, `${dates.length} 天 · ${items.length} 项安排`].filter(Boolean).join(' · ');
+$('sub').textContent = [trip.dest, trip.start && `${trip.start.slice(5)} 至 ${trip.end.slice(5)}`, `${dates.length} 天 · ${items.filter(i => !i.arr).length} 项安排`].filter(Boolean).join(' · ');
 $('stamp').textContent = trip.start ? `${+trip.start.slice(5,7)}/${+trip.start.slice(8)} – ${+trip.end.slice(5,7)}/${+trip.end.slice(8)}` : '';
 $('foot').textContent = `数据快照：${DATA.built}，来自 OneDrive/travel/旅行计划.xlsx。改了 Excel 后让 Claude “更新手机看板”即可。`;
 
@@ -257,13 +257,14 @@ function render() {
   const mins = t => t ? +t.slice(0, 2) * 60 + +t.slice(3) : null;
   $('list').innerHTML = day.map((i, n) => {
     const s = mins(i.start), warn = prevEnd != null && s != null && s < prevEnd ? `<div class="warn">与上一项时间重叠 ${prevEnd - s} 分钟</div>` : '';
-    prevEnd = mins(i.end) ?? s;
-    const k1 = `${i.date} ${i.start}`, k2 = `${i.date} ${i.end || i.start}`;
+    const over = i.edate && i.edate !== i.date;   // 跨天到达
+    prevEnd = over ? null : mins(i.end) ?? s;
+    const k1 = `${i.date} ${i.start}`, k2 = `${over ? i.edate : i.date} ${i.end || i.start}`;
     const cls = k2 < nk ? 'past' : (k1 <= nk && nk <= k2 ? 'now' : '');
     const chips = [i.status === '已预订' && '<span class="ok">已预订</span>', i.ref && `<span>预订号 ${esc(i.ref)}</span>`, i.cost && `<span>${i.cost.toLocaleString()} ${esc(i.cur)}</span>`].filter(Boolean).join('');
     const desc = i.k === 'move' ? [MODE[i.mode] || i.mode, i.no].filter(Boolean).join(' · ') : i.addr;
     const link = i.k === 'move' ? gdir(i) : gmap(i.lat, i.lng, i.addr || i.name);
-    return `<li class="${cls}"><div class="tm">${i.start ? esc(i.start) : '<small>待定</small>'}<small>${i.end && i.end !== i.start ? esc(i.end) : ''}</small></div>
+    return `<li class="${cls}"><div class="tm">${i.start ? esc(i.start) : '<small>待定</small>'}<small>${i.end && i.end !== i.start ? (over ? `${+i.edate.slice(5, 7)}/${+i.edate.slice(8)} ` : '') + esc(i.end) : ''}</small></div>
       <div><div class="nm"><i style="background:${COL[i.type] || COL.其它}">${n + 1}</i><span>${esc(title(i))}</span></div>
       <div class="ds">${esc(desc)}${i.note ? ' · ' + esc(i.note) : ''}</div>${chips ? `<div class="chips">${chips}</div>` : ''}</div>
       <a class="go" href="${esc(link)}" target="_blank" rel="noopener">${i.k === 'move' ? '路线' : '导航'}</a></li>${warn}`;

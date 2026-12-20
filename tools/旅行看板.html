@@ -104,7 +104,7 @@
 <script>
 const TYPE_COLOR = { 景点: '#8fbcd4', 餐饮: '#f2a7b5', 住宿: '#b9a5d6', 活动: '#e6c36a', 购物: '#f5b98a', 其它: '#d8cfc0', 交通: '#9dbb8a' };
 const MODE_ICON = { 航班: '✈', 高铁: '🚄', 火车: '🚆', 地铁: '🚇', 公交: '🚌', 打车: '🚕', 步行: '🚶', 自驾: '🚗', 轮渡: '⛴', 其它: '➜' };
-const TYPE_ICON = { 景点: '📍', 餐饮: '🍜', 住宿: '🏨', 活动: '🎟', 购物: '🛍', 其它: '•' };
+const TYPE_ICON = { 交通: '🛬', 景点: '📍', 餐饮: '🍜', 住宿: '🏨', 活动: '🎟', 购物: '🛍', 其它: '•' };
 
 let DATA = null, fileHandle = null, state = { trip: null, day: 'all', sel: null };
 let map, layer;
@@ -146,12 +146,17 @@ function parse(wb) {
   rows(wb, '交通').forEach(r => {
     if (!str(r['出发地']) && !str(r['到达地'])) return;
     if (str(r['状态']) === '取消') return;
-    items.push({ kind: 'move', id: str(r['ID']), trip: str(r['行程ID']), date: toDate(r['日期']), start: toTime(r['出发时间']), end: toTime(r['到达时间']),
+    items.push({ kind: 'move', id: str(r['ID']), trip: str(r['行程ID']), date: toDate(r['日期']), start: toTime(r['出发时间']), end: toTime(r['到达时间']), edate: toDate(r['到达日期']) || toDate(r['日期']),
       type: '交通', mode: str(r['方式']) || '其它', no: str(r['班次号']),
       from: str(r['出发地']), flat: num(r['出发纬度']), flng: num(r['出发经度']),
       to: str(r['到达地']), tlat: num(r['到达纬度']), tlng: num(r['到达经度']),
       ref: str(r['预订号']), cost: num(r['费用']), cur: str(r['货币']), status: str(r['状态']), note: str(r['备注']) });
   });
+  // 跨天到达的交通（比如 5/13 起飞、5/14 落地），在到达那天加一条“抵达”
+  items.filter(i => i.kind === 'move' && i.edate > i.date && i.end).forEach(i => items.push({
+    kind: 'stop', arr: true, trip: i.trip, date: i.edate, start: i.end, end: '', type: '交通', name: `抵达 ${i.to}`,
+    addr: `${[i.mode, i.no].filter(Boolean).join(' ')}，${i.date.slice(5)} ${i.start} 从 ${i.from} 出发`, lat: i.tlat, lng: i.tlng,
+    ref: '', cost: null, cur: '', status: i.status, note: '' }));
   items.sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
   return { trips, items };
 }
@@ -219,7 +224,7 @@ function render(skipMap) {
   document.getElementById('stats').innerHTML = [
     ['目的地', esc(trip.dest || '—'), ''],
     ['日期', esc(trip.start ? `${trip.start.slice(5)} → ${trip.end.slice(5)}（${dates.length} 天）` : '—'), ''],
-    ['安排 / 交通', `${all.filter(i => i.kind === 'stop').length} / ${all.filter(i => i.kind === 'move').length}`, ''],
+    ['安排 / 交通', `${all.filter(i => i.kind === 'stop' && !i.arr).length} / ${all.filter(i => i.kind === 'move').length}`, ''],
     ['已录入费用', esc(costTxt) + (trip.budget ? `<div class="k">预算 ${trip.budget.toLocaleString()} ${esc(trip.cur)}</div>` : ''), ''],
     ['下一项', `<span style="font-size:14px">${esc(nextTxt)}</span>`, 'next'],
   ].map(([k, v, c]) => `<div class="stat ${c}"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
@@ -242,14 +247,15 @@ function render(skipMap) {
       seq++; numbering.set(i, seq);
       const s = mins(i.start);
       if (prevEnd != null && s != null && s < prevEnd) html += `<div class="gap">⚠ 与上一项时间重叠 ${prevEnd - s} 分钟</div>`;
-      prevEnd = mins(i.end) ?? s;
+      const over = i.edate && i.edate !== i.date;   // 跨天到达
+      prevEnd = over ? null : mins(i.end) ?? s;
       const color = TYPE_COLOR[i.type] || TYPE_COLOR.其它;
-      const past = (i.date + ' ' + (i.end || i.start)) < nowKey ? 'past' : '';
+      const past = ((over ? i.edate : i.date) + ' ' + (i.end || i.start)) < nowKey ? 'past' : '';
       const title = i.kind === 'move' ? `${MODE_ICON[i.mode] || ''} ${esc(i.from)} → ${esc(i.to)}` : `${TYPE_ICON[i.type] || ''} ${esc(i.name)}`;
       const desc = i.kind === 'move' ? [i.mode, i.no].filter(Boolean).join(' · ') : i.addr;
       const tags = (i.status === '已预订' ? '<span class="tag ok">已预订</span>' : '') + (i.ref ? `<span class="tag">#${esc(i.ref)}</span>` : '') + (i.cost ? `<span class="tag">${i.cost.toLocaleString()} ${esc(i.cur)}</span>` : '');
       html += `<div class="item ${past} ${state.sel === i ? 'sel' : ''}" data-k="${seq}">
-        <div class="t">${i.start ? esc(i.start) : '<span class="muted">待定</span>'}<small>${esc(i.end && i.end !== i.start ? i.end : '')}</small></div>
+        <div class="t">${i.start ? esc(i.start) : '<span class="muted">待定</span>'}<small>${esc(i.end && i.end !== i.start ? (over ? `${+i.edate.slice(5, 7)}/${+i.edate.slice(8)} ` : '') + i.end : '')}</small></div>
         <div class="dot" style="background:${color}">${seq}</div>
         <div><div class="n">${title}${tags}</div><div class="d">${esc(desc)}${i.note ? ' · ' + esc(i.note) : ''}</div></div></div>`;
     });
@@ -345,7 +351,7 @@ function drawMap(items, numbering, dates) {
             : prof ? { color: '#6f9a5e', weight: 5, opacity: .9 }
             : { color: '#5f93b0', weight: 4, opacity: .85, dashArray: '14 6' };
           const line = L.polyline(fly ? gc(a, b) : bow(a, b), style)
-            .bindPopup(`<b>${MODE_ICON[i.mode] || ''} ${esc(i.no || i.mode)}</b><br>${esc(i.from)} → ${esc(i.to)}<br>${esc(i.start)} – ${esc(i.end)}`).addTo(layer);
+            .bindPopup(`<b>${MODE_ICON[i.mode] || ''} ${esc(i.no || i.mode)}</b><br>${esc(i.from)} → ${esc(i.to)}<br>${esc(i.start)} – ${i.edate && i.edate !== i.date ? esc(i.edate.slice(5)) + ' ' : ''}${esc(i.end)}`).addTo(layer);
           if (prof) roadRoute(a, b, prof).then(pts => { if (pts && pts.length > 1) line.setLatLngs(pts); });
           L.circleMarker(b, { radius: 5, color: '#3a332c', weight: 1.5, fillColor: TYPE_COLOR.交通, fillOpacity: 1 }).bindTooltip(esc(i.to)).addTo(layer);
           if (state.sel === i) selLatLng = a;

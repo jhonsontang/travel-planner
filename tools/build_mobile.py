@@ -62,11 +62,16 @@ for r in rows("交通"):
     if s(r.get("状态")) == "取消" or not (s(r.get("出发地")) or s(r.get("到达地"))):
         continue
     items.append({"k": "move", "trip": s(r.get("行程ID")), "date": d(r.get("日期")), "start": t(r.get("出发时间")),
-                  "end": t(r.get("到达时间")), "type": "交通", "mode": s(r.get("方式")) or "其它", "no": s(r.get("班次号")),
+                  "end": t(r.get("到达时间")), "edate": d(r.get("到达日期")) or d(r.get("日期")), "type": "交通", "mode": s(r.get("方式")) or "其它", "no": s(r.get("班次号")),
                   "from": s(r.get("出发地")), "flat": n(r.get("出发纬度")), "flng": n(r.get("出发经度")),
                   "to": s(r.get("到达地")), "tlat": n(r.get("到达纬度")), "tlng": n(r.get("到达经度")),
                   "ref": s(r.get("预订号")), "cost": n(r.get("费用")), "cur": s(r.get("货币")),
                   "status": s(r.get("状态")), "note": s(r.get("备注"))})
+# 跨天到达的交通（比如 5/13 起飞、5/14 落地），在到达那天加一条“抵达”
+for i in [i for i in items if i["k"] == "move" and i["edate"] > i["date"] and i["end"]]:
+    items.append({"k": "stop", "arr": True, "trip": i["trip"], "date": i["edate"], "start": i["end"], "end": "", "type": "交通",
+                  "name": f"抵达 {i['to']}", "addr": f"{i['mode']} {i['no']}".strip() + f"，{i['date'][5:]} {i['start']} 从 {i['from']} 出发",
+                  "lat": i["tlat"], "lng": i["tlng"], "ref": "", "cost": None, "cur": "", "status": i["status"], "note": ""})
 PROFILE = {"打车": "car", "自驾": "car", "公交": "car", "驾车": "car", "步行": "foot", "骑行": "bike"}
 routes = {}
 if len(sys.argv) > 4:

@@ -107,15 +107,35 @@ function nowKey(tz) {
 }
 const title = i => i.k === 'move' ? `${i.from} → ${i.to}` : i.name;
 const gmap = (lat, lng, q) => lat != null ? `https://www.google.com/maps/search/?api=1&query=${lat},${lng}` : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
-// 高德地图 URI API：不需要 Key，手机上装了高德 App 会直接调起 App，坐标按 WGS84 传入由高德自行纠偏
-const AMAP_MODE = {打车: 'car', 自驾: 'car', 步行: 'walk', 骑行: 'ride'};
+// 高德地图：iPhone / 安卓上直接用高德 App 的链接（iosamap:// / androidamap://）调起 App，
+// 两秒内没跳走（比如没装高德）再打开网页版；电脑上直接打开网页版。坐标是 WGS84，dev=1 让高德自己纠偏。
+const UA = navigator.userAgent, IOS = /iPhone|iPad|iPod/.test(UA) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1), AND = /Android/.test(UA);
+const AS = IOS ? 'iosamap://' : 'androidamap://', SRC = 'sourceApplication=trip-planner';
+const AMAP_MODE = {打车: 'car', 自驾: 'car', 步行: 'walk', 骑行: 'ride'}, AMAP_T = {car: 0, bus: 1, walk: 2, ride: 3};
 const ap = (lat, lng, name) => `${lng},${lat},${encodeURIComponent(name || '')}`;
-const amap = (lat, lng, q) => lat != null ? `https://uri.amap.com/marker?position=${lng},${lat}&name=${encodeURIComponent(q || '')}&coordinate=wgs84&callnative=1&src=trip-planner`
-  : `https://uri.amap.com/search?keyword=${encodeURIComponent(q)}&callnative=1&src=trip-planner`;
+const amapWeb = {
+  pt: (lat, lng, q) => lat != null ? `https://uri.amap.com/marker?position=${lng},${lat}&name=${encodeURIComponent(q || '')}&coordinate=wgs84&callnative=1&src=trip-planner`
+    : `https://uri.amap.com/search?keyword=${encodeURIComponent(q)}&callnative=1&src=trip-planner`,
+  dir: (a, b, mode, via) => `https://uri.amap.com/navigation?from=${ap(a.lat, a.lng, a.name)}&to=${ap(b.lat, b.lng, b.name)}${via ? `&via=${ap(via.lat, via.lng, via.name)}` : ''}&mode=${mode}&coordinate=wgs84&callnative=1&src=trip-planner`
+};
+const amapApp = {
+  pt: (lat, lng, q) => lat != null ? `${AS}viewMap?${SRC}&poiname=${encodeURIComponent(q || '')}&lat=${lat}&lon=${lng}&dev=1`
+    : `${AS}poi?${SRC}&name=${encodeURIComponent(q)}&dev=0`,
+  dir: (a, b, mode) => `${AS}path?${SRC}&slat=${a.lat}&slon=${a.lng}&sname=${encodeURIComponent(a.name || '')}&dlat=${b.lat}&dlon=${b.lng}&dname=${encodeURIComponent(b.name || '')}&dev=1&t=${AMAP_T[mode] ?? 0}`
+};
+// 返回 [App 链接或网页链接, 网页链接]
+const amap = (lat, lng, q) => { const w = amapWeb.pt(lat, lng, q); return [IOS || AND ? amapApp.pt(lat, lng, q) : w, w]; };
 const amapDir = i => {
   if (i.mode === '航班' || i.flat == null || i.tlat == null) return amap(i.flat ?? i.tlat, i.flng ?? i.tlng, i.flat != null ? i.from : i.to);
-  return `https://uri.amap.com/navigation?from=${ap(i.flat, i.flng, i.from)}&to=${ap(i.tlat, i.tlng, i.to)}&mode=${AMAP_MODE[i.mode] || 'bus'}&coordinate=wgs84&callnative=1&src=trip-planner`;
+  const a = {lat: i.flat, lng: i.flng, name: i.from}, b = {lat: i.tlat, lng: i.tlng, name: i.to}, m = AMAP_MODE[i.mode] || 'bus';
+  const w = amapWeb.dir(a, b, m); return [IOS || AND ? amapApp.dir(a, b, m) : w, w];
 };
+document.addEventListener('click', e => {
+  const el = e.target.closest('a[data-web]');
+  if (!el || !(IOS || AND)) return;
+  const web = el.dataset.web;
+  setTimeout(() => { if (!document.hidden) window.open(web, '_blank'); }, 2000);
+});
 const gdir = i => {
   const o = i.flat != null ? `${i.flat},${i.flng}` : i.from, d = i.tlat != null ? `${i.tlat},${i.tlng}` : i.to;
   return `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(o)}&destination=${encodeURIComponent(d)}${i.mode === '航班' ? '' : '&travelmode=transit'}`;
@@ -265,8 +285,8 @@ function render() {
   if (sp.length >= 2) {
     ra.hidden = false;
     const mid = sp.length > 2 ? sp[Math.floor(sp.length / 2)] : null;   // 高德 URI 只支持一个途经点
-    ra.href = `https://uri.amap.com/navigation?from=${ap(sp[0].lat, sp[0].lng, sp[0].name)}&to=${ap(sp.at(-1).lat, sp.at(-1).lng, sp.at(-1).name)}` +
-      (mid ? `&via=${ap(mid.lat, mid.lng, mid.name)}` : '') + '&mode=car&coordinate=wgs84&callnative=1&src=trip-planner';
+    const w = amapWeb.dir(sp[0], sp.at(-1), 'car', mid);
+    ra.href = IOS || AND ? amapApp.dir(sp[0], sp.at(-1), 'car') : w; ra.dataset.web = w;
   } else ra.hidden = true;
   const r = $('dayroute');
   if (stops.length >= 2) {
@@ -288,7 +308,7 @@ function render() {
     return `<li class="${cls}"><div class="tm">${i.start ? esc(i.start) : '<small>待定</small>'}<small>${i.end && i.end !== i.start ? (over ? `${+i.edate.slice(5, 7)}/${+i.edate.slice(8)} ` : '') + esc(i.end) : ''}</small></div>
       <div><div class="nm"><i style="background:${COL[i.type] || COL.其它}">${n + 1}</i><span>${esc(title(i))}</span></div>
       <div class="ds">${esc(desc)}${i.note ? ' · ' + esc(i.note) : ''}</div>${chips ? `<div class="chips">${chips}</div>` : ''}</div>
-      <div class="gos"><a class="go" href="${esc(link)}" target="_blank" rel="noopener">${i.k === 'move' ? '路线' : '导航'}</a><a class="go amap" href="${esc(i.k === 'move' ? amapDir(i) : amap(i.lat, i.lng, i.addr || i.name))}" target="_blank" rel="noopener">高德</a></div></li>${warn}`;
+      <div class="gos"><a class="go" href="${esc(link)}" target="_blank" rel="noopener">${i.k === 'move' ? '路线' : '导航'}</a>${(([h, w]) => `<a class="go amap" href="${esc(h)}" data-web="${esc(w)}" target="_blank" rel="noopener">高德</a>`)(i.k === 'move' ? amapDir(i) : amap(i.lat, i.lng, i.addr || i.name))}</div></li>${warn}`;
   }).join('') || '<li><div></div><div class="ds">这一天还没有安排。</div></li>';
   header();
   document.querySelector('.days [aria-current=true]')?.scrollIntoView({inline: 'center', block: 'nearest'});

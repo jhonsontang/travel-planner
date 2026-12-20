@@ -26,6 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     env:
+      PAGES_TOKEN: ${{ secrets.PAGES_TOKEN }}
       AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
       TOKEN_KEY: ${{ secrets.TOKEN_KEY }}
       NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
@@ -50,6 +51,22 @@ jobs:
       - name: 更新示意地图路线
         continue-on-error: true
         run: python3 cloud/routes.py plan/旅行计划.xlsx plan/routes.json
+      - name: 更新手机看板（GitHub Pages）
+        # 需要仓库 Secret PAGES_TOKEN：只对 trip-k7q2 有 Contents 读写权限的细粒度令牌；没设置就跳过
+        if: env.PAGES_TOKEN != ''
+        continue-on-error: true
+        env:
+          PAGES_TOKEN: ${{ secrets.PAGES_TOKEN }}
+        run: |
+          pip install -q openpyxl
+          git clone -q --depth 1 "https://x-access-token:${PAGES_TOKEN}@github.com/jhonsontang/trip-k7q2.git" "$RUNNER_TEMP/pages"
+          python3 tools/build_mobile.py plan/旅行计划.xlsx tools/mobile_tpl.html "$RUNNER_TEMP/pages/index.html" plan/routes.json
+          cd "$RUNNER_TEMP/pages"
+          # 只有行程内容变了才提交（忽略页面里的生成时间）
+          if git diff --quiet -I '"built":' -- index.html; then echo "看板没有变化"; exit 0; fi
+          git config user.name "trip-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qam "更新看板" && git push -q origin HEAD:main
       - name: 保存状态
         if: always()
         run: bash cloud/commit.sh "同步 OneDrive 与提醒状态"

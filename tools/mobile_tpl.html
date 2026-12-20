@@ -2,6 +2,9 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<meta name="robots" content="noindex,nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="旅行手帐">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>旅行看板</title>
 <meta name="claude:search" content="手机上查看旅行行程的看板：顶部是行程名称、日期和下一项安排，下面按天切换，每天有一张路线示意图和按时间排列的日程与交通。每一项都能一键在地图里导航。类似登机牌加行程单的旅行日程表。">
@@ -133,8 +136,11 @@ const amapDir = i => {
 document.addEventListener('click', e => {
   const el = e.target.closest('a[data-web]');
   if (!el || !(IOS || AND)) return;
+  // 在当前页面直接跳 App 链接（新标签页里 iOS 不会调起 App）；两秒后还在本页就改开网页版
+  e.preventDefault();
   const web = el.dataset.web;
-  setTimeout(() => { if (!document.hidden) window.open(web, '_blank'); }, 2000);
+  location.href = el.href;
+  setTimeout(() => { if (!document.hidden) location.href = web; }, 2000);
 });
 const gdir = i => {
   const o = i.flat != null ? `${i.flat},${i.flng}` : i.from, d = i.tlat != null ? `${i.tlat},${i.tlng}` : i.to;

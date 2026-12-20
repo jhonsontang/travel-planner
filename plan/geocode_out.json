@@ -1,0 +1,47 @@
+{
+ "R01": {
+  "lat": 47.5039614,
+  "lng": 19.0627699,
+  "name": "Menza Restaurant and Café, 2, Liszt Ferenc tér, Terézváros, VI. kerület, Budapest, 1061, Magyarország"
+ },
+ "R02": {
+  "lat": 47.4997247,
+  "lng": 19.0647602,
+  "name": "9, Klauzál tér, Erzsébetváros, VII. kerület, Budapest, 1072, Magyarország"
+ },
+ "R03": {
+  "lat": 47.5028454,
+  "lng": 19.0608072,
+  "name": "14, Nagymező utca, Terézváros, VI. kerület, Budapest, 1065, Magyarország"
+ },
+ "R04": {
+  "lat": 47.4972059,
+  "lng": 19.0505484,
+  "name": "7, Vörösmarty tér, Lipótváros, V. kerület, Budapest, 1051, Magyarország"
+ },
+ "R05": {
+  "lat": 47.4986066,
+  "lng": 19.0706984,
+  "name": "New York-palota, 9-11, Erzsébet körút, Erzsébetváros, VII. kerület, Budapest, 1073, Magyarország"
+ },
+ "R06": {
+  "lat": 47.4996212,
+  "lng": 19.0524687,
+  "name": "3, Sas utca, Lipótváros, V. kerület, Budapest, 1051, Magyarország"
+ },
+ "R07": {
+  "lat": 47.5000604,
+  "lng": 19.0596113,
+  "name": "2, Székely Mihály utca, Terézváros, VI. kerület, Budapest, 1061, Magyarország"
+ },
+ "R08": {
+  "lat": 47.4969297,
+  "lng": 19.0633135,
+  "name": "Szimpla Kert, 14, Kazinczy utca, Erzsébetváros, VII. kerület, Budapest, 1075, Magyarország"
+ },
+ "R09": {
+  "lat": 47.4862073,
+  "lng": 19.0593927,
+  "name": "0901, 1-3, Vámház körút, Belső-Ferencváros, IX. kerület, Budapest, 1093, Magyarország"
+ }
+}

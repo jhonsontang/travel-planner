@@ -1,5 +1,5 @@
 """把 旅行计划.xlsx 转成手机看板页面（数据快照内嵌在页面里）。
-用法: python3 build_mobile.py 旅行计划.xlsx 模板.html 输出.html
+用法: python3 build_mobile.py 旅行计划.xlsx 模板.html 输出.html [routes.json]
 """
 import datetime as dt
 import json
@@ -67,6 +67,18 @@ for r in rows("交通"):
                   "to": s(r.get("到达地")), "tlat": n(r.get("到达纬度")), "tlng": n(r.get("到达经度")),
                   "ref": s(r.get("预订号")), "cost": n(r.get("费用")), "cur": s(r.get("货币")),
                   "status": s(r.get("状态")), "note": s(r.get("备注"))})
+PROFILE = {"打车": "car", "自驾": "car", "公交": "car", "驾车": "car", "步行": "foot", "骑行": "bike"}
+routes = {}
+if len(sys.argv) > 4:
+    try:
+        routes = json.load(open(sys.argv[4], encoding="utf-8"))
+    except FileNotFoundError:
+        pass
+for i in items:
+    if i["k"] == "move" and None not in (i["flat"], i["flng"], i["tlat"], i["tlng"]) and i["mode"] in PROFILE:
+        rk = f'{i["flat"]:.5f},{i["flng"]:.5f};{i["tlat"]:.5f},{i["tlng"]:.5f};{PROFILE[i["mode"]]}'
+        if rk in routes:
+            i["route"] = routes[rk]["pts"]
 items.sort(key=lambda i: (i["date"], i["start"]))
 data = {"trips": trips, "items": items, "built": dt.datetime.now().strftime("%Y-%m-%d %H:%M")}
 js = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")

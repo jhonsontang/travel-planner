@@ -132,14 +132,46 @@ function pick() {
   return dates.includes(today) ? today : dates[0];
 }
 
+function gc(a, b, n = 64) { // 大圆航线，a/b 为 [纬度, 经度]
+  const r = Math.PI / 180, [p1, l1, p2, l2] = [a[0] * r, a[1] * r, b[0] * r, b[1] * r];
+  const v = (p, l) => [Math.cos(p) * Math.cos(l), Math.cos(p) * Math.sin(l), Math.sin(p)];
+  const A = v(p1, l1), B = v(p2, l2), w = Math.acos(Math.min(1, A[0] * B[0] + A[1] * B[1] + A[2] * B[2]));
+  if (w < 1e-6) return [a, b];
+  const out = [];
+  for (let i = 0; i <= n; i++) {
+    const t = i / n, s1 = Math.sin((1 - t) * w) / Math.sin(w), s2 = Math.sin(t * w) / Math.sin(w);
+    const x = s1 * A[0] + s2 * B[0], y = s1 * A[1] + s2 * B[1], z = s1 * A[2] + s2 * B[2];
+    out.push([Math.atan2(z, Math.hypot(x, y)) / r, Math.atan2(y, x) / r]);
+  }
+  return out;
+}
+function bow(a, b, f = .12, n = 24) { // 没有路网数据时画一条轻微弯曲的线
+  const dy = b[0] - a[0], dx = b[1] - a[1], out = [];
+  for (let i = 0; i <= n; i++) {
+    const t = i / n, h = 4 * f * t * (1 - t);
+    out.push([a[0] + dy * t + dx * h, a[1] + dx * t - dy * h]);
+  }
+  return out;
+}
+
 function sketch(day) {
-  // 当天的点：景点坐标 + 交通的起终点；离中心太远的（比如航班出发地）只做文字说明
-  const pts = [];
+  // 当天的点：景点坐标 + 交通的起终点；离中心太远的（比如航班出发地）不放进取景框
+  const pts = [], legs = [], anchors = [];
   day.forEach((i, n) => {
-    if (i.k === 'stop' && i.lat != null) pts.push({x: i.lng, y: i.lat, n: n + 1, c: COL[i.type] || COL.其它, label: i.name});
+    if (i.k === 'stop' && i.lat != null) {
+      pts.push({x: i.lng, y: i.lat, n: n + 1, c: COL[i.type] || COL.其它, label: i.name});
+      anchors.push([[i.lat, i.lng], [i.lat, i.lng]]);
+    }
     if (i.k === 'move') {
       if (i.flat != null) pts.push({x: i.flng, y: i.flat, n: n + 1, c: COL.交通, label: i.from});
       if (i.tlat != null) pts.push({x: i.tlng, y: i.tlat, n: null, c: COL.交通, label: i.to});
+      if (i.flat != null && i.tlat != null) {
+        const a = [i.flat, i.flng], b = [i.tlat, i.tlng];
+        const kind = i.mode === '航班' ? 'fly' : i.route ? (i.mode === '步行' ? 'walk' : 'road') : 'rail';
+        legs.push({kind, pts: i.mode === '航班' ? gc(a, b) : i.route || bow(a, b)});
+        anchors.push([a, b]);
+      } else if (i.flat != null) anchors.push([[i.flat, i.flng], [i.flat, i.flng]]);
+      else if (i.tlat != null) anchors.push([[i.tlat, i.tlng], [i.tlat, i.tlng]]);
     }
   });
   if (!pts.length) return {svg: '', note: '当天没有坐标，地图示意图从略。'};
@@ -148,13 +180,39 @@ function sketch(day) {
   const near = pts.filter(p => Math.hypot(p.x - cx, p.y - cy) < 2.5);
   const far = [...new Set(pts.filter(p => !near.includes(p)).map(p => p.label))];
   const k = Math.cos(cy * Math.PI / 180);
-  let x0 = Math.min(...near.map(p => p.x * k)), x1 = Math.max(...near.map(p => p.x * k));
-  let y0 = Math.min(...near.map(p => p.y)), y1 = Math.max(...near.map(p => p.y));
+  // 取景框也包含路线本身在附近的部分，避免绕路的路段被切掉
+  const box = near.map(p => [p.x * k, p.y]);
+  legs.filter(l => l.kind !== 'fly').forEach(l => l.pts.forEach(q => { if (Math.hypot(q[1] - cx, q[0] - cy) < 2.5) box.push([q[1] * k, q[0]]); }));
+  let x0 = Math.min(...box.map(p => p[0])), x1 = Math.max(...box.map(p => p[0]));
+  let y0 = Math.min(...box.map(p => p[1])), y1 = Math.max(...box.map(p => p[1]));
   const span = Math.max(x1 - x0, y1 - y0, 0.01);
   const W = 800, H = 460, m = 70, sc = Math.min((W - 2 * m) / Math.max(x1 - x0, span * .3), (H - 2 * m) / Math.max(y1 - y0, span * .3));
   const mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
   const P = p => [W / 2 + (p.x * k - mx) * sc, H / 2 - (p.y - my) * sc];
-  const path = near.map(p => P(p).map(v => v.toFixed(1)).join(',')).join(' ');
+  const PL = ll => ll.map(q => P({x: q[1], y: q[0]}).map(v => v.toFixed(1)).join(',')).join(' ');
+  // 两项之间没有交通记录的，用浅色虚线连起来
+  let conn = '';
+  for (let j = 1; j < anchors.length; j++) {
+    const a = anchors[j - 1][1], b = anchors[j][0];
+    if (Math.hypot(a[0] - b[0], (a[1] - b[1]) * k) > 0.0005) conn += `<polyline points="${PL(bow(a, b, .08, 12))}"/>`;
+  }
+  const STY = {
+    road: 'stroke="#6f9a5e" stroke-width="7"', walk: 'stroke="#6f9a5e" stroke-width="5" stroke-dasharray="1 10"',
+    rail: 'stroke="#5f93b0" stroke-width="5" stroke-dasharray="14 6"', fly: 'stroke="#5f93b0" stroke-width="3.5" stroke-dasharray="10 8"'
+  };
+  const lines = legs.map(l => (l.kind === 'road' ? `<polyline points="${PL(l.pts)}" stroke="var(--paper)" stroke-width="11"/>` : '') +
+    `<polyline points="${PL(l.pts)}" ${STY[l.kind]}/>`).join('');
+  // 航线在取景框边缘画一个小飞机
+  const planes = legs.filter(l => l.kind === 'fly').map(l => {
+    const xy = l.pts.map(q => P({x: q[1], y: q[0]}));
+    const ins = xy.map(([x, y]) => x > 14 && x < W - 14 && y > 14 && y < H - 14);
+    let j = ins.indexOf(true); if (j < 0) return '';
+    let jj = ins.lastIndexOf(true);
+    const pick = (ins[0] ? jj : j);           // 起点在框内就画在离开的位置，否则画在进入的位置
+    const q = xy[pick], r = xy[Math.min(xy.length - 1, Math.max(0, pick + (ins[0] ? -1 : 1)))];
+    const ang = Math.atan2(ins[0] ? q[1] - r[1] : r[1] - q[1], ins[0] ? q[0] - r[0] : r[0] - q[0]) * 180 / Math.PI;
+    return `<text transform="translate(${q[0].toFixed(1)} ${q[1].toFixed(1)}) rotate(${ang.toFixed(0)})" class="pl">✈</text>`;
+  }).join('');
   const grid = [1, 2, 3, 4, 5, 6, 7].map(i => `<line x1="${i * W / 8}" y1="0" x2="${i * W / 8}" y2="${H}"/>`).join('') + [1, 2, 3].map(i => `<line x1="0" y1="${i * H / 4}" x2="${W}" y2="${i * H / 4}"/>`).join('');
   const seen = new Set();
   const dots = near.map(p => {
@@ -164,15 +222,19 @@ function sketch(day) {
                : `<circle cx="${x}" cy="${y}" r="9" fill="${p.c}" stroke="var(--ink)" stroke-width="2"/>${lab}`;
   }).join('');
   const kmPerPx = 111 / sc; const bar = [0.5, 1, 2, 5, 10, 20, 50].find(v => v / kmPerPx > 60) || 50;
+  const kinds = new Set(legs.map(l => l.kind));
+  const desc = [kinds.has('road') && '绿线为大致行车路线', kinds.has('walk') && '绿色点线为步行路线', kinds.has('rail') && '蓝色长虚线为火车/地铁示意', kinds.has('fly') && '蓝色虚线为航线'].filter(Boolean);
   return {
     svg: `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="当天路线示意图">
-      <style>.lb{font:600 24px "Klee One","Zen Maru Gothic",sans-serif;fill:currentColor;paint-order:stroke;stroke:var(--paper);stroke-width:7px}.nb{font:700 19px "Zen Maru Gothic",sans-serif;fill:#3a332c;text-anchor:middle}</style>
+      <style>.lb{font:600 24px "Klee One","Zen Maru Gothic",sans-serif;fill:currentColor;paint-order:stroke;stroke:var(--paper);stroke-width:7px}.nb{font:700 19px "Zen Maru Gothic",sans-serif;fill:#3a332c;text-anchor:middle}.pl{font:30px sans-serif;fill:#5f93b0;text-anchor:middle;dominant-baseline:central;paint-order:stroke;stroke:var(--paper);stroke-width:5px}</style>
       <g stroke="currentColor" opacity=".06">${grid}</g>
-      <polyline points="${path}" fill="none" stroke="var(--ink)" stroke-opacity=".35" stroke-width="3" stroke-dasharray="2 7" stroke-linecap="round"/>
+      <g fill="none" stroke="var(--ink)" stroke-opacity=".3" stroke-width="3" stroke-dasharray="2 7" stroke-linecap="round">${conn}</g>
+      <g fill="none" stroke-linecap="round" stroke-linejoin="round">${lines}</g>
+      ${planes}
       ${dots}
       <g transform="translate(20 ${H - 20})" opacity=".6"><line x1="0" y1="0" x2="${(bar / kmPerPx).toFixed(1)}" y2="0" stroke="currentColor" stroke-width="2"/><text x="0" y="-6" style="font:20px 'Klee One',sans-serif;fill:currentColor">${bar} km</text></g>
     </svg>`,
-    note: far.length ? `示意图未画出远处的 ${far.join('、')}` : '示意图，非实际比例底图'
+    note: [desc.join('，'), far.length ? `远处的 ${far.join('、')} 不在图内` : ''].filter(Boolean).join('；') || '示意图，非实际比例底图'
   };
 }
 
